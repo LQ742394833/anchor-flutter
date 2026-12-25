@@ -214,6 +214,21 @@ interface PoeticThemePreset {
 
 ---
 
+### 6.5 立体卡片令牌（v1.9.0 新增）
+
+`AnchorTokens` 只承载颜色（由 `tools/gen_tokens.mjs` 从 PWA `tokens.css` 生成）；`--card-grad`（linear-gradient）与 `--card-sh*`（多重阴影）**不是颜色**，进不了生成链。因此 Flutter 侧另设 Dart 侧 `ThemeExtension`：
+
+- **`lib/ui/theme/anchor_card_tokens.dart`** — `AnchorCardTokens`：
+  - `gradientTop / gradientMid / gradientBottom / midStop`：由 `surface` 与 `canvas` 用 `Color.lerp` 派生（等价于 CSS `color-mix`），浅色停靠 0.62、深色 0.54，11 套诗境自动适配；
+  - `shadows / shadowsPressed / shadowsSmall`：三级投影（`--card-sh` / `--card-sh-press` / `--card-sh-sm`），按压态每层更轻更紧；
+  - `borderColor`：`--card-bd`；`flat`：纯印皮肤 `pure-print` 为 `true`，无渐变、无投影、边框改用 `--line`；
+  - `decoration({radius, pressed, small, borderColor})` 生成 `BoxDecoration`；`context.cardTokens` 扩展读取（未注入时按极性与 `resolveAnchorTokens` 即时兜底）。
+- **`anchor_theme.dart`** — 构建 `ThemeData` 时同步注入 `AnchorCardTokens.resolve(...)`，与 `AnchorTokens` 一并进 `extensions`（偏好切换时随主题重建）。
+- **`liquid_glass.dart`** — `anchorCardDecoration(context, radius: 15, pressed: false, small: false, borderColor: ...)` 改为委托 `context.cardTokens.decoration(...)`；新增 `AnchorCardPressable`（按下切 `--card-sh-press` 投影 + `pressedScale` 缩放，供知识库行使用）。
+- 覆盖面：设置分组 `_GroupCard`（圆角 18，去掉内部水平内边距改由各行自补 14）、关于页历史版本折叠卡、知识库每行独立卡片、`anchorCardDecoration` 的其他调用方（随手记 / 复盘 / 日程 / 待办卡片）。
+
+---
+
 ## 7. 统计口径（v1.5.0 实测）
 
 | 口径 | 数值 | 说明 |

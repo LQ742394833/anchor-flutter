@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:anchor_mobile/domain/changelog.dart';
 import 'package:anchor_mobile/l10n/strings.dart';
 import 'package:anchor_mobile/services/app_updater.dart';
 import 'package:anchor_mobile/store/workbench_notifier.dart';
@@ -7,6 +8,7 @@ import 'package:anchor_mobile/sync/repo_path.dart';
 import 'package:anchor_mobile/theme/anchor_tokens.g.dart';
 import 'package:anchor_mobile/ui/sheets/sync_sheet.dart';
 import 'package:anchor_mobile/ui/sheets/trash_sheet.dart';
+import 'package:anchor_mobile/ui/theme/anchor_card_tokens.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
 import 'package:anchor_mobile/ui/widgets/motion.dart';
@@ -15,7 +17,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
-enum _SettingsPage { main, theme, font, storage, about, changelog }
+/// 设置子页：v1.9.0 起「更新日志」并入「关于锚点」页，不再作为独立子页。
+enum _SettingsPage { main, theme, font, storage, about }
 
 class SettingsSheet extends ConsumerStatefulWidget {
   const SettingsSheet({super.key});
@@ -31,11 +34,29 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
   double? _downloadProgress;
   UpdateCheckResult? _latestUpdate;
   String? _updateMessage;
+  /// 历史版本列表中展开的版本号（null 表示全部折叠）
+  String? _expandedVersion;
 
   @override
   void initState() {
     super.initState();
     _loadStats();
+    _silentCheckUpdate();
+  }
+
+  /// 静默检查更新（仅 Android）：抽屉打开时问一次，有新版本就点亮「关于锚点」红点并展示升级卡；
+  /// 失败静默忽略（离线 / 限流 / 未发布 Release 都不打扰用户）。
+  Future<void> _silentCheckUpdate() async {
+    if (!Platform.isAndroid) return;
+    try {
+      final res = await AppUpdater().checkForUpdate();
+      if (!mounted || !res.available) return;
+      final ignored = ref.read(workbenchProvider).uiPrefs.ignoredUpdateVersion;
+      if (ignored == res.latestVersion) return;
+      setState(() => _latestUpdate = res);
+    } catch (_) {
+      // 静默失败：不弹错，等待用户手动点「检查更新」
+    }
   }
 
   Future<void> _loadStats() async {
@@ -63,7 +84,6 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
       _SettingsPage.font => s.t('字体设置', 'Font Settings'),
       _SettingsPage.storage => s.t('存储空间', 'Storage'),
       _SettingsPage.about => s.setAbout,
-      _SettingsPage.changelog => s.t('更新日志', 'Changelog'),
     };
 
     return SizedBox(
@@ -108,7 +128,6 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                 _SettingsPage.font => _buildFontPage(context, state, notifier, s),
                 _SettingsPage.storage => _buildStoragePage(context, notifier, s),
                 _SettingsPage.about => _buildAboutPage(context, s),
-                _SettingsPage.changelog => _buildChangelogPage(context, s),
               },
             ),
           ),
@@ -147,58 +166,68 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
         : _formatBytes(_cacheStats!.docsBytes + _cacheStats!.blobsBytes);
 
     return [
-      // Group 1: 外观与偏好
-      _SectionLabel(s.t('外观与偏好', 'Appearance & Preferences')),
+      // 第 1 组：外观（主题 / 字体 / 语言）
+      _SectionLabel(s.t('外观', 'Appearance')),
       _GroupCard(children: [
         _NavRow(
-          divider: false,
           icon: LucideIcons.palette,
+          tint: const Color(0xFFD2AA6B),
           title: s.t('主题设置', 'Theme Settings'),
           value: '$modeLabel · ${prefs.lang == 'en' ? skinMeta.enName : skinMeta.zhName}',
           onTap: () => setState(() => _page = _SettingsPage.theme),
         ),
         _NavRow(
+          divider: true,
           icon: LucideIcons.type,
+          tint: const Color(0xFF4A9BFF),
           title: s.t('字体设置', 'Font Settings'),
           value: fontLabel,
           onTap: () => setState(() => _page = _SettingsPage.font),
         ),
         _NavRow(
+          divider: true,
           icon: LucideIcons.languages,
+          tint: const Color(0xFF57C08A),
           title: s.setLanguage,
           value: prefs.lang == 'en' ? 'English' : '简体中文',
           onTap: () => notifier.updateUiPrefs(
             (p) => p.copyWith(lang: p.lang == 'en' ? 'zh' : 'en'),
           ),
         ),
-        _NavRow(
-          icon: LucideIcons.bell,
-          title: s.t('本地待办提醒', 'Local Reminders'),
-          value: prefs.remindersEnabled ? s.t('已开启', 'On') : s.t('已关闭', 'Off'),
-          onTap: () => notifier.toggleReminders(!prefs.remindersEnabled),
-        ),
-        _NavRow(
-          icon: LucideIcons.vibrate,
-          title: s.t('触感反馈', 'Haptic Feedback'),
-          value: prefs.hapticsEnabled ? s.t('已开启', 'On') : s.t('已关闭', 'Off'),
-          onTap: () {
-            final next = !prefs.hapticsEnabled;
-            // 关闭前先给一次反馈，让用户感知到「刚才那一下就是将要关掉的效果」；
-            // 开启时由 HapticTap 内部读最新开关状态，直接触发即可
-            if (next) HapticTap.tap();
-            HapticTap.setEnabled(next);
-            notifier.updateUiPrefs((p) => p.copyWith(hapticsEnabled: next));
-          },
-        ),
       ]),
       const SizedBox(height: 18),
 
-      // Group 2: 数据与存储
-      _SectionLabel(s.t('数据与存储', 'Data & Storage')),
+      // 第 2 组：系统（提醒开关 / 触感开关 / 同步）
+      _SectionLabel(s.t('系统', 'System')),
       _GroupCard(children: [
+        _SwitchRow(
+          icon: LucideIcons.bell,
+          tint: const Color(0xFFE0AE60),
+          title: s.t('本地待办提醒', 'Local Reminders'),
+          checked: prefs.remindersEnabled,
+          onChanged: (next) {
+            // 关闭前先震动一下让用户有感知；开启时由 HapticTap 读最新状态
+            if (!next) HapticTap.tap();
+            notifier.toggleReminders(next);
+          },
+        ),
+        _SwitchRow(
+          divider: true,
+          icon: LucideIcons.vibrate,
+          tint: const Color(0xFFA98BD6),
+          title: s.t('触感反馈', 'Haptic Feedback'),
+          checked: prefs.hapticsEnabled,
+          onChanged: (next) {
+            // 切换本身按目标值给一次反馈：先同步全局开关再触发，开启时能立刻感知，关闭时不震
+            HapticTap.setEnabled(next);
+            if (next) HapticTap.tap();
+            notifier.updateUiPrefs((p) => p.copyWith(hapticsEnabled: next));
+          },
+        ),
         _NavRow(
-          divider: false,
+          divider: true,
           icon: LucideIcons.cloud,
+          tint: const Color(0xFF6FA8DC),
           title: '${syncProviderLabel(syncCfg.provider)} ${s.t('同步设置', 'Sync')}',
           value: syncCfg.isConfigured ? '${syncCfg.repo} · ${syncCfg.branch}' : s.t('尚未配置', 'Not set'),
           onTap: () {
@@ -209,8 +238,15 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
             );
           },
         ),
+      ]),
+      const SizedBox(height: 18),
+
+      // 第 3 组：数据（存储 / 回收站 / 备份）
+      _SectionLabel(s.t('数据', 'Data')),
+      _GroupCard(children: [
         _NavRow(
           icon: LucideIcons.database,
+          tint: const Color(0xFF8094A4),
           title: s.t('存储空间', 'Storage'),
           value: totalCache,
           onTap: () {
@@ -219,7 +255,9 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           },
         ),
         _NavRow(
+          divider: true,
           icon: LucideIcons.rotateCcw,
+          tint: const Color(0xFFEC7872),
           title: s.t('回收站', 'Trash'),
           value: trashCount > 0 ? s.t('$trashCount 条', '$trashCount items') : s.t('空', 'Empty'),
           onTap: () {
@@ -231,7 +269,9 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           },
         ),
         _NavRow(
+          divider: true,
           icon: LucideIcons.download,
+          tint: const Color(0xFFD2AA6B),
           title: s.t('导出备份', 'Export Backup'),
           value: s.t('JSON · 不含令牌', 'JSON · No token'),
           onTap: () async {
@@ -241,7 +281,9 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           },
         ),
         _NavRow(
+          divider: true,
           icon: LucideIcons.upload,
+          tint: const Color(0xFFD2AA6B),
           title: s.t('从备份恢复', 'Restore Backup'),
           value: s.t('LWW 合并本机数据', 'Merge via LWW'),
           onTap: () async {
@@ -256,21 +298,16 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
       ]),
       const SizedBox(height: 18),
 
-      // Group 3: 关于
+      // 第 4 组：关于（关于锚点与版本合并成单行，有新版本时右侧带红点）
       _SectionLabel(s.t('关于', 'About')),
       _GroupCard(children: [
         _NavRow(
-          divider: false,
           icon: LucideIcons.info,
+          tint: const Color(0xFF8094A4),
           title: s.setAbout,
-          value: s.t('Flutter 原生端', 'Flutter Native'),
-          onTap: () => setState(() => _page = _SettingsPage.about),
-        ),
-        _NavRow(
-          icon: LucideIcons.history,
-          title: s.t('当前版本', 'Version'),
           value: 'v$kAppVersion',
-          onTap: () => setState(() => _page = _SettingsPage.changelog),
+          dot: _latestUpdate?.available ?? false,
+          onTap: () => setState(() => _page = _SettingsPage.about),
         ),
       ]),
     ];
@@ -288,7 +325,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
     return [
       _GroupCard(children: [
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -339,7 +376,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
 
         // 2-column Poetic Skins grid (matches PWA SettingsSheet)
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -432,7 +469,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
 
         // 5 Accent Colors
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -493,7 +530,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
     return [
       _GroupCard(children: [
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -537,7 +574,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
       const SizedBox(height: 14),
       _GroupCard(children: [
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -666,165 +703,383 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
 
   List<Widget> _buildAboutPage(BuildContext context, AnchorStrings s) {
     final t = context.tokens;
+    final current = getCurrentChangelog(kAppVersion);
     return [
-      _GroupCard(children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: Image.asset(
-                      'assets/app_icon.png',
-                      width: 48,
-                      height: 48,
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${s.appName} Mobile (Flutter)',
-                          style: TextStyle(color: t.text1, fontSize: 16, fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'v$kAppVersion',
-                          style: TextStyle(color: t.text3, fontSize: 12.5, fontWeight: FontWeight.w500),
-                        ),
-                      ],
-                    ),
-                  ),
+      // 品牌头：真实应用图标 + 应用名 + 当前版本
+      Padding(
+        padding: const EdgeInsets.fromLTRB(0, 6, 0, 18),
+        child: Column(
+          children: [
+            Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: const [
+                  BoxShadow(color: Color(0x38000000), blurRadius: 22, offset: Offset(0, 8)),
                 ],
               ),
-              const SizedBox(height: 12),
-              Text(
-                s.t(
-                  '与 Anchor PC v1.8.0 严格共享 Git 数据契约（Gitee / GitHub / GitLab 直连），移动端零触碰 PC 专有文件（stickies.json / members.json / daily/* 等）。',
-                  'Strict Git data contract with Anchor PC v1.8.0 (Gitee / GitHub / GitLab direct sync). Zero-touch guarantee for PC-only files.',
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: Image.asset(
+                  'assets/app_icon.png',
+                  width: 72,
+                  height: 72,
+                  fit: BoxFit.cover,
                 ),
-                style: TextStyle(color: t.text2, fontSize: 13.5, height: 1.6),
               ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: ScaleOnPress(
-                      enabled: !_checkingUpdate,
-                      child: FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: t.accent,
-                          foregroundColor: t.accentInk,
-                          padding: const EdgeInsets.symmetric(vertical: 11),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
-                        ),
-                        onPressed: _checkingUpdate ? null : () => _onCheckUpdate(s),
-                        icon: _checkingUpdate
-                            ? SizedBox(
-                                width: 15,
-                                height: 15,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: t.accentInk),
-                              )
-                            : const Icon(LucideIcons.refreshCw, size: 15),
-                        label: Text(s.t('检查在线更新', 'Check for Updates')),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Anchor ${s.appName}',
+              style: TextStyle(color: t.text1, fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'v$kAppVersion',
+              style: TextStyle(color: t.text3, fontSize: 12.5, fontWeight: FontWeight.w500),
+            ),
+          ],
+        ),
+      ),
+
+      // 版本与更新：有新版时展示强调卡（红点 + 建议更新 + 检查更新 / 下载并安装）
+      _SectionLabel(s.t('版本与更新', 'Version & Updates')),
+      if (_latestUpdate != null && _latestUpdate!.available)
+        _buildUpdateCard(context, s)
+      else
+        _GroupCard(children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        Platform.isAndroid
+                            ? s.t('从 GitHub Releases 下载安装包覆盖安装', 'Download from GitHub Releases to upgrade')
+                            : s.t('当前平台仅支持查看更新日志', 'Changelog available on this platform'),
+                        style: TextStyle(color: t.text1, fontSize: 13, fontWeight: FontWeight.w500),
                       ),
-                    ),
-                  ),
-                ],
-              ),
-              if (_updateMessage != null) ...[
-                const SizedBox(height: 10),
-                Text(
-                  _updateMessage!,
-                  style: TextStyle(
-                    color: (_latestUpdate?.available ?? false) ? t.accent : t.text2,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
+                      const SizedBox(height: 3),
+                      Text(
+                        current == null
+                            ? '${s.t('当前版本', 'Current version')} v$kAppVersion'
+                            : '${s.t('当前版本', 'Current version')} v$kAppVersion · ${current.title}',
+                        style: TextStyle(color: t.text3, fontSize: 11.5, height: 1.4),
+                      ),
+                    ],
                   ),
                 ),
-              ],
-              if (_latestUpdate != null &&
-                  _latestUpdate!.available &&
-                  Platform.isAndroid &&
-                  _latestUpdate!.downloadUrl.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                if (_downloadProgress != null) ...[
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
-                    child: LinearProgressIndicator(
-                      value: _downloadProgress,
-                      minHeight: 8,
-                      backgroundColor: t.bgSubtle,
-                      valueColor: AlwaysStoppedAnimation<Color>(t.accent),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${((_downloadProgress ?? 0) * 100).toStringAsFixed(0)}%',
-                    style: TextStyle(color: t.text3, fontSize: 12),
-                  ),
-                ] else
+                const SizedBox(width: 8),
+                if (Platform.isAndroid)
                   ScaleOnPress(
+                    enabled: !_checkingUpdate,
                     child: OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: t.accent,
-                        side: BorderSide(color: t.accent),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                        foregroundColor: t.text1,
+                        side: BorderSide(color: t.hairline),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        shape: const StadiumBorder(),
                       ),
-                      onPressed: () => _onDownloadAndInstall(s),
-                      icon: const Icon(LucideIcons.download, size: 15),
-                      label: Text(s.t('下载并覆盖安装 v${_latestUpdate!.latestVersion}', 'Download & Install v${_latestUpdate!.latestVersion}')),
+                      onPressed: _checkingUpdate ? null : () => _onCheckUpdate(s),
+                      icon: _checkingUpdate
+                          ? SizedBox(
+                              width: 12,
+                              height: 12,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: t.text1),
+                            )
+                          : const Icon(LucideIcons.refreshCw, size: 12),
+                      label: Text(
+                        _checkingUpdate ? s.t('检查中', 'Checking') : s.t('检查更新', 'Check'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
                     ),
                   ),
               ],
-            ],
+            ),
+          ),
+        ]),
+
+      if (_updateMessage != null && !(_latestUpdate?.available ?? false)) ...[
+        const SizedBox(height: 8),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Text(
+            _updateMessage!,
+            style: TextStyle(color: _latestUpdate?.available ?? false ? t.accent : t.text3, fontSize: 12),
           ),
         ),
-      ]),
+      ],
+
+      const SizedBox(height: 18),
+
+      // 历史版本：折叠列表，当前版本带圆点标记
+      _SectionLabel(s.t('历史版本', 'Version History')),
+      ...kChangelog.map((entry) => _buildChangelogEntry(context, entry, s)),
+
+      const SizedBox(height: 18),
+      Center(
+        child: Text(
+          s.t('© 2026 Anchor · 与 PC 端 v1.8.3 数据互通', '© 2026 Anchor · Data compatible with PC v1.8.3'),
+          style: TextStyle(color: t.text4, fontSize: 11.5),
+        ),
+      ),
+      const SizedBox(height: 8),
     ];
   }
 
-  List<Widget> _buildChangelogPage(BuildContext context, AnchorStrings s) {
+  /// 新版本强调卡：红点 + 版本号 + 「建议更新」标签 + 更新内容 + 进度条 / 两按钮
+  Widget _buildUpdateCard(BuildContext context, AnchorStrings s) {
     final t = context.tokens;
-    return [
-      _GroupCard(children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    final upd = _latestUpdate!;
+    final notes = upd.releaseNotes.trim();
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
+      decoration: BoxDecoration(
+        color: t.accentSoft,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: t.accent),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Text('v$kAppVersion · Flutter 原生版', style: TextStyle(color: t.accent, fontSize: 14, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 8),
-              Text(
-                '• 5 大核心页签：待办（列表/状态看板/项目看板）、日程（农历/周月切换）、知识库（目录树/Markdown/PDF）、随手记、复盘\n'
-                '• Gitee / GitHub / GitLab 直连双向同步，与 PC 端严格互通\n'
-                '• 11 套诗境皮肤 × 5 档强调色 × 4 档字号\n'
-                '• 全局搜索、回收站、JSON 备份恢复、30 天本地提醒\n'
-                '• 知识星球关系图谱：文档引用自动成图，支持单指平移、双指缩放与搜索飞跃定位\n'
-                '• 支持 .bmp / .avif 图片附件，原生解码不支持的格式自动降级为优雅卡片\n'
-                '• iOS 全套品牌应用图标 + 关于页品牌图展示\n'
-                '• 交互动效：知识库文件夹展开/收起过渡、按钮按压回弹、页签切换淡入、底部导航滑动指示器\n'
-                '• 点击震动反馈：设置中可开关（部分机型需系统开启「触感反馈」）\n'
-                '• 在线更新改用国内镜像自动择优 + 候选并发探测，修复超时卡死与失效镜像问题\n'
-                '• 诗境纸色升级：11 套皮肤纸面底色、正文对比度与主按钮强调色精修，暖纸系玻璃高光更细腻\n'
-                '• Markdown 排版语义升级：提示块专属配色、行内代码中性墨底、四级及以下标题阶梯、中文着重号、纯印零底色\n'
-                '• 图片路径含圆括号 / 空格或说明含嵌套方括号时不再加载失败并残留原文；新增安全居中排版块与 HTML 标题入目录',
-                style: TextStyle(color: t.text2, fontSize: 13, height: 1.65),
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(color: t.accent, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  s.t('发现新版本 v${upd.latestVersion}', 'New version v${upd.latestVersion} found'),
+                  style: TextStyle(color: t.text1, fontSize: 13.5, fontWeight: FontWeight.w700),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(7),
+                  border: Border.all(color: t.accent),
+                ),
+                child: Text(
+                  s.t('建议更新', 'Recommended'),
+                  style: TextStyle(color: t.accent, fontSize: 10.5, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+          if (notes.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              notes.length > 400 ? notes.substring(0, 400) : notes,
+              style: TextStyle(color: t.text2, fontSize: 12, height: 1.6),
+            ),
+          ],
+          if (_updateMessage != null) ...[
+            const SizedBox(height: 8),
+            Text(_updateMessage!, style: TextStyle(color: t.text3, fontSize: 12)),
+          ],
+          const SizedBox(height: 12),
+          if (_downloadProgress != null) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: LinearProgressIndicator(
+                value: _downloadProgress,
+                minHeight: 8,
+                backgroundColor: t.bgSubtle,
+                valueColor: AlwaysStoppedAnimation<Color>(t.accent),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${((_downloadProgress ?? 0) * 100).toStringAsFixed(0)}%',
+              style: TextStyle(color: t.text3, fontSize: 12),
+            ),
+          ] else
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: t.text1,
+                      side: BorderSide(color: t.line),
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                    ),
+                    onPressed: _checkingUpdate ? null : () => _onCheckUpdate(s),
+                    icon: _checkingUpdate
+                        ? SizedBox(
+                            width: 13,
+                            height: 13,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: t.text1),
+                          )
+                        : const Icon(LucideIcons.refreshCw, size: 13),
+                    label: Text(
+                      _checkingUpdate ? s.t('检查中', 'Checking') : s.t('检查更新', 'Check'),
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: ScaleOnPress(
+                    enabled: Platform.isAndroid && upd.downloadUrl.isNotEmpty,
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: t.accent,
+                        foregroundColor: t.accentInk,
+                        padding: const EdgeInsets.symmetric(vertical: 9),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                      ),
+                      onPressed: Platform.isAndroid && upd.downloadUrl.isNotEmpty
+                          ? () => _onDownloadAndInstall(s)
+                          : null,
+                      icon: const Icon(LucideIcons.download, size: 13),
+                      label: Text(
+                        s.t('下载并安装', 'Download & Install'),
+                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// 单个历史版本折叠卡：当前版本带圆点，展开显示该版本标题与逐条变更
+  Widget _buildChangelogEntry(BuildContext context, ChangelogEntry entry, AnchorStrings s) {
+    final t = context.tokens;
+    final isCurrent = entry.version == kAppVersion;
+    final expanded = _expandedVersion == entry.version;
+    final items = entry.items
+        .map(
+          (it) => Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  margin: const EdgeInsets.only(top: 3),
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: it.type == 'feat'
+                        ? t.accentSoft
+                        : it.type == 'fix'
+                            ? t.statusRedSoft
+                            : t.bgSubtle,
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: Text(
+                    kChangelogTypeLabel[it.type] ?? it.type,
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: it.type == 'feat'
+                          ? t.accent
+                          : it.type == 'fix'
+                              ? t.statusRed
+                              : t.text3,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    it.text,
+                    style: TextStyle(color: t.text2, fontSize: 12, height: 1.5),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        )
+        .toList();
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: PressableScale(
+        onTap: () => setState(() => _expandedVersion = expanded ? null : entry.version),
+        pressedScale: 0.99,
+        child: Container(
+          decoration: context.cardTokens.decoration(radius: 14, small: true),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                child: Row(
+                  children: [
+                    if (isCurrent) ...[
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(color: t.accent, shape: BoxShape.circle),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    Text(
+                      'v${entry.version}',
+                      style: TextStyle(
+                        color: isCurrent ? t.accent : t.text1,
+                        fontSize: 13.5,
+                        fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        isCurrent
+                            ? '${s.t('当前版本', 'Current')} · ${entry.date}'
+                            : entry.date,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: t.text3, fontSize: 11.5),
+                      ),
+                    ),
+                    Icon(
+                      expanded ? LucideIcons.chevronUp : LucideIcons.chevronDown,
+                      size: 15,
+                      color: t.text4,
+                    ),
+                  ],
+                ),
+              ),
+              CollapsibleChildren(
+                expanded: expanded,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Divider(height: 1, color: t.hairlineSoft),
+                      const SizedBox(height: 10),
+                      Text(
+                        entry.title,
+                        style: TextStyle(color: t.text1, fontSize: 12.5, fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 8),
+                      ...items,
+                    ],
+                  ),
+                ),
               ),
             ],
           ),
         ),
-      ]),
-    ];
+      ),
+    );
   }
 }
 
+/// 分组标签：对齐 PWA `.m-slabel`（11.5px、text3、w600、左缩进 14）
 class _SectionLabel extends StatelessWidget {
   const _SectionLabel(this.text);
   final String text;
@@ -833,29 +1088,25 @@ class _SectionLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
       child: Text(
         text,
-        style: TextStyle(color: t.text3, fontSize: 12, fontWeight: FontWeight.w600),
+        style: TextStyle(color: t.text3, fontSize: 11.5, fontWeight: FontWeight.w600),
       ),
     );
   }
 }
 
+/// iOS Inset Grouped 分组卡片：立体卡片装饰（渐变纸面 + 描边 + 投影，纯印退平面），圆角 18。
 class _GroupCard extends StatelessWidget {
   const _GroupCard({required this.children});
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      decoration: BoxDecoration(
-        color: t.bgCardSolid,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: t.hairlineSoft),
-      ),
+      decoration: context.cardTokens.decoration(radius: 18),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: children,
@@ -864,18 +1115,49 @@ class _GroupCard extends StatelessWidget {
   }
 }
 
+/// 图标底色：按传入色（`--ic`）以 14% 透明度铺底，未传时回落 accentSoft/accent。
+class _IconBadge extends StatelessWidget {
+  const _IconBadge({required this.icon, this.tint});
+  final IconData icon;
+  final Color? tint;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final c = tint ?? t.accent;
+    return Container(
+      width: 30,
+      height: 30,
+      decoration: BoxDecoration(
+        color: c.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: Icon(icon, size: 17, color: c),
+    );
+  }
+}
+
+/// 分组导航行：图标 + 标题 + 右值（可选红点）+ 箭头。
+/// 分隔线由相邻行之间的 `_RowDivider` 负责（左缩进 56，对齐 PWA `.m-irow + .m-irow::before`），
+/// 首行不画线，由调用方传入 `divider: false`。
 class _NavRow extends StatelessWidget {
   const _NavRow({
     required this.icon,
     required this.title,
     this.value,
-    this.divider = true,
+    this.tint,
+    this.dot = false,
+    this.divider = false,
     required this.onTap,
   });
 
   final IconData icon;
   final String title;
   final String? value;
+  final Color? tint;
+
+  /// 右侧新版本红点（仅「关于锚点」使用）
+  final bool dot;
   final bool divider;
   final VoidCallback onTap;
 
@@ -887,43 +1169,143 @@ class _NavRow extends StatelessWidget {
     return PressableScale(
       onTap: onTap,
       pressedScale: 0.98,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        decoration: divider
-            ? BoxDecoration(border: Border(top: BorderSide(color: t.hairlineSoft, width: 0.6)))
-            : null,
-        child: Row(
-          children: [
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                color: t.accentSoft,
-                borderRadius: BorderRadius.circular(9),
-              ),
-              child: Icon(icon, size: 17, color: t.accent),
+      child: Column(
+        children: [
+          if (divider)
+            Padding(
+              padding: const EdgeInsets.only(left: 56),
+              child: Divider(height: 1, thickness: 0.6, color: t.hairlineSoft),
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                title,
-                style: TextStyle(color: t.text1, fontSize: 13.5, fontWeight: FontWeight.w600),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: SizedBox(
+              height: 52,
+              child: Row(
+                children: [
+                  _IconBadge(icon: icon, tint: tint),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: TextStyle(color: t.text1, fontSize: 14, fontWeight: FontWeight.w400),
+                    ),
+                  ),
+                  if (value != null)
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 150),
+                      child: Text(
+                        value!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: t.text3, fontSize: 13),
+                      ),
+                    ),
+                  if (dot) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE5484D),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(width: 4),
+                  Icon(LucideIcons.chevronRight, size: 15, color: t.text4),
+                ],
               ),
             ),
-            if (value != null)
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 150),
-                child: Text(
-                  value!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: t.text3, fontSize: 12),
-                ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 分组开关行：图标 + 标题 + iOS 风格开关（触感反馈 / 本地待办提醒，直接切换不进二级页）。
+class _SwitchRow extends StatelessWidget {
+  const _SwitchRow({
+    required this.icon,
+    required this.title,
+    this.tint,
+    required this.checked,
+    required this.onChanged,
+    this.divider = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final Color? tint;
+  final bool checked;
+  final ValueChanged<bool> onChanged;
+  final bool divider;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return PressableScale(
+      onTap: () => onChanged(!checked),
+      pressedScale: 0.98,
+      haptics: false, // 开关切换的触感由 onChanged 按目标值显式触发
+      child: Column(
+        children: [
+          if (divider)
+            Padding(
+              padding: const EdgeInsets.only(left: 56),
+              child: Divider(height: 1, thickness: 0.6, color: t.hairlineSoft),
+            ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: SizedBox(
+              height: 52,
+              child: Row(
+                children: [
+                  _IconBadge(icon: icon, tint: tint),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: TextStyle(color: t.text1, fontSize: 14, fontWeight: FontWeight.w400),
+                    ),
+                  ),
+                  // iOS 风格开关：42×25 轨道，21×21 圆钮，开启时滑块右移 17
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    curve: Curves.easeOutCubic,
+                    width: 42,
+                    height: 25,
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(
+                      color: checked ? t.accent : t.bgSubtle,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: checked ? t.accent : t.hairline,
+                        width: 0.8,
+                      ),
+                    ),
+                    child: AnimatedAlign(
+                      duration: const Duration(milliseconds: 180),
+                      curve: Curves.easeOutCubic,
+                      alignment: checked ? Alignment.centerRight : Alignment.centerLeft,
+                      child: Container(
+                        width: 21,
+                        height: 21,
+                        decoration: const BoxDecoration(
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(color: Color(0x33000000), blurRadius: 4, offset: Offset(0, 1)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            const SizedBox(width: 4),
-            Icon(LucideIcons.chevronRight, size: 15, color: t.text4),
-          ],
-        ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -950,7 +1332,7 @@ class _StorageRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: divider
           ? BoxDecoration(border: Border(top: BorderSide(color: t.hairlineSoft, width: 0.6)))
           : null,

@@ -1,5 +1,6 @@
 import 'package:anchor_mobile/storage/prefs_store.dart';
 import 'package:anchor_mobile/theme/anchor_tokens.g.dart';
+import 'package:anchor_mobile/ui/theme/anchor_card_tokens.dart';
 import 'package:material_ui/material_ui.dart';
 
 class PoeticSkinMeta {
@@ -52,6 +53,12 @@ ThemeData buildAnchorThemeData({
     skinId: prefs.skinId,
     brightness: brightness,
     accentId: prefs.accentId,
+  );
+  // 立体卡片令牌：渐变与投影不是颜色，无法由 gen_tokens 生成，这里按同一套 surface/canvas 派生
+  final cardTokens = AnchorCardTokens.resolve(
+    skinId: prefs.skinId,
+    brightness: brightness,
+    tokens: tokens,
   );
   final isDark = brightness == Brightness.dark;
   final scheme = ColorScheme(
@@ -107,7 +114,7 @@ ThemeData buildAnchorThemeData({
     ),
     textTheme: (isDark ? ThemeData.dark().textTheme : ThemeData.light().textTheme)
         .apply(bodyColor: tokens.text1, displayColor: tokens.text1),
-    extensions: <ThemeExtension<dynamic>>[tokens],
+    extensions: <ThemeExtension<dynamic>>[tokens, cardTokens],
   );
 }
 

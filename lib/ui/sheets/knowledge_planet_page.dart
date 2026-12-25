@@ -8,6 +8,7 @@ import 'package:anchor_mobile/ui/sheets/doc_reader_sheet.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -63,6 +64,9 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
   int _scanDone = 0;
   int _scanTotal = 0;
 
+  /// 当前是否已放开横屏（知识星球是全应用唯一允许横屏的页面）
+  bool _landscapeEnabled = false;
+
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
 
@@ -71,14 +75,50 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
     super.initState();
     _ticker = createTicker(_onTick)..start();
     _loadInitialGraph();
+    // 进入页面即放开横竖屏（默认仍由系统保持竖屏，只有用户点「切换横屏」才真的转）
+    _applyOrientation(landscape: false, allowLandscape: true);
   }
 
   @override
   void dispose() {
+    // 离开页面必须恢复全局竖屏限制，否则其他页签会被转动成横屏
+    _applyOrientation(landscape: false, allowLandscape: false);
     _ticker.dispose();
     _searchCtrl.dispose();
     _searchFocus.dispose();
     super.dispose();
+  }
+
+  /// 设置系统屏幕方向：
+  /// - [allowLandscape] = false → 恢复全局仅竖屏（离开本页时调用）
+  /// - [allowLandscape] = true，[landscape] = true → 锁横屏（左右都允许）
+  /// - [allowLandscape] = true，[landscape] = false → 放开四方向，随系统重力感应
+  Future<void> _applyOrientation({required bool landscape, required bool allowLandscape}) async {
+    if (!allowLandscape) {
+      await SystemChrome.setPreferredOrientations(const <DeviceOrientation>[
+        DeviceOrientation.portraitUp,
+      ]);
+      return;
+    }
+    if (landscape) {
+      await SystemChrome.setPreferredOrientations(const <DeviceOrientation>[
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+      return;
+    }
+    await SystemChrome.setPreferredOrientations(const <DeviceOrientation>[
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+  }
+
+  /// 顶栏「切换横屏 / 恢复竖屏」：切到横屏后视口尺寸变化由 LayoutBuilder 触发全图重排
+  Future<void> _toggleLandscape() async {
+    final next = !_landscapeEnabled;
+    setState(() => _landscapeEnabled = next);
+    await _applyOrientation(landscape: next, allowLandscape: true);
   }
 
   void _onTick(Duration elapsed) {
@@ -389,15 +429,21 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final size = constraints.biggest;
-                if (_viewportSize != size) {
+                final prevSize = _viewportSize;
+                if (prevSize != size) {
                   _viewportSize = size;
-                  if (!_hasFittedInitial && _layoutNodes.isNotEmpty && size.width > 0) {
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted && !_hasFittedInitial) {
-                        _fitAll(animated: false);
-                        _hasFittedInitial = true;
-                      }
-                    });
+                  if (_layoutNodes.isNotEmpty && size.width > 0 && size.height > 0) {
+                    final wasLandscape = prevSize.width > prevSize.height;
+                    final nowLandscape = size.width > size.height;
+                    // 首次布局或横竖屏发生翻转：延迟一帧按新视口重算全图适配，避免相机停在旧中心
+                    if (!_hasFittedInitial || wasLandscape != nowLandscape) {
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted && _layoutNodes.isNotEmpty) {
+                          _fitAll(animated: _hasFittedInitial);
+                          _hasFittedInitial = true;
+                        }
+                      });
+                    }
                   }
                 }
 
@@ -512,6 +558,14 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
                                 ),
                               ],
                             ),
+                          ),
+                          _ControlIconBtn(
+                            icon: LucideIcons.rotateCw,
+                            tooltip: _landscapeEnabled
+                                ? s.t('恢复竖屏', 'Portrait')
+                                : s.t('切换横屏', 'Landscape'),
+                            active: _landscapeEnabled,
+                            onPressed: _toggleLandscape,
                           ),
                           _ControlIconBtn(
                             icon: LucideIcons.search,

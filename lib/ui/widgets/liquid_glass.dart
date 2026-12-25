@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:anchor_mobile/ui/theme/anchor_card_tokens.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
+import 'package:anchor_mobile/ui/widgets/motion.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Renders Anchor's signature nautical bathymetric contour wave pattern
@@ -239,21 +241,93 @@ class LiquidSegmentedBar<T> extends StatelessWidget {
   }
 }
 
-/// Standard translucent Anchor card (`.ap-card`) allowing the nautical contour
-/// background to breathe softly underneath while keeping 60fps list performance.
+/// Standard Anchor card (`.ap-card`)：立体卡片（渐变纸面 + 描边 + 分级投影）。
+///
+/// 对齐 PWA v1.9.0 的立体卡片体系：渐变由 `surface / canvas` 派生（见 [AnchorCardTokens]），
+/// 纯印皮肤自动退平面线框。长列表仍走实色渐变而非 `backdrop-filter`，保证 60fps。
 BoxDecoration anchorCardDecoration(
   BuildContext context, {
   double radius = 15,
   Color? borderColor,
+  bool pressed = false,
+  bool small = false,
 }) {
-  final t = context.tokens;
-  final isDark = Theme.of(context).brightness == Brightness.dark;
-  return BoxDecoration(
-    color: t.bgCard.withValues(alpha: isDark ? 0.72 : 0.86),
-    borderRadius: BorderRadius.circular(radius),
-    border: Border.all(
-      color: borderColor ?? (isDark ? Colors.white.withValues(alpha: 0.09) : t.hairline),
-      width: 0.8,
-    ),
+  return context.cardTokens.decoration(
+    radius: radius,
+    borderColor: borderColor,
+    pressed: pressed,
+    small: small,
   );
+}
+
+/// 可按压的立体卡片容器：按下时切换 `--card-sh-press` 投影 + 轻微缩放。
+///
+/// 适用场景：知识库目录 / 文件行（`_TreeRow`）这类「独立成卡」的可点击行。
+/// 与 [PressableScale] 的差异：本组件自身持有按压态，因此能把按下时的投影变化一并绘出
+/// （对齐 PWA `.m-frow:active { box-shadow: var(--card-sh-press) }`）。
+class AnchorCardPressable extends StatefulWidget {
+  const AnchorCardPressable({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.radius = 12,
+    this.small = true,
+    this.pressedScale = 0.985,
+    this.margin,
+    this.haptics = true,
+    this.pressed,
+  });
+
+  final Widget child;
+  final VoidCallback? onTap;
+  final double radius;
+
+  /// 使用 `--card-sh-sm` 小投影（密集列表行）
+  final bool small;
+  final double pressedScale;
+  final EdgeInsetsGeometry? margin;
+  final bool haptics;
+
+  /// 外部强制按压态（拖拽悬停等场景），非空时忽略内部指针状态
+  final bool? pressed;
+
+  @override
+  State<AnchorCardPressable> createState() => _AnchorCardPressableState();
+}
+
+class _AnchorCardPressableState extends State<AnchorCardPressable> {
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = widget.pressed ?? _down;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: widget.onTap == null ? null : (_) => setState(() => _down = true),
+      onTapUp: widget.onTap == null ? null : (_) => setState(() => _down = false),
+      onTapCancel: widget.onTap == null ? null : () => setState(() => _down = false),
+      onTap: widget.onTap == null
+          ? null
+          : () {
+              if (widget.haptics) HapticTap.tap();
+              widget.onTap!.call();
+            },
+      child: AnimatedScale(
+        scale: active && widget.onTap != null ? widget.pressedScale : 1.0,
+        duration: const Duration(milliseconds: 110),
+        curve: Curves.easeOutCubic,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOutCubic,
+          margin: widget.margin,
+          decoration: context.cardTokens.decoration(
+            radius: widget.radius,
+            small: widget.small,
+            pressed: active,
+          ),
+          child: widget.child,
+        ),
+      ),
+    );
+  }
 }
