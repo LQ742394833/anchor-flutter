@@ -43,7 +43,26 @@ D:\Java\jdk-21\bin\keytool.exe -genkey -v `
 | `GITEE_RELEASE_REPO` | 公开的 Gitee 镜像仓库路径，如 `yourname/anchor-flutter` |
 | `GITEE_TOKEN` | 具备 `projects` 权限的 Gitee 私人令牌 |
 
-配置后，CI 会在发布 GitHub Release 的同时自动上传 APK 到 Gitee Release，App 内的「检查在线更新」会**优先请求 Gitee、失败自动回退 GitHub**。
+**两步都做、但失败不阻断发版**（`continue-on-error: true`）：
+
+1. **元数据 + 永久链接**：按 tag 查/建 Gitee Release，正文始终写入两条下载地址 ——
+
+   ```text
+   APK（国内镜像）：https://gh-proxy.com/https://github.com/<repo>/releases/download/<tag>/anchor-flutter-v<ver>-arm64-v8a.apk
+   APK（GitHub 直连）：https://github.com/<repo>/releases/download/<tag>/anchor-flutter-v<ver>-arm64-v8a.apk
+   SHA-256：见附件 anchor-flutter-v<ver>-arm64-v8a.apk.sha256
+   ```
+
+   即使 v1.0.3 那种「Gitee 网页上没有 APK 附件」的情况，用户点正文里的镜像链接也能直接下到安装包。
+2. **APK 附件尽量传**：`attach_files` 上传 `apk` 与 `apk.sha256`（单文件最多等 15 分钟）。
+   - 先查 Gitee 该 Release 已有附件，同名存在就跳过 —— workflow_dispatch 重跑同一 tag 不会重复上传；
+   - 上传失败（HTTP 非 201）只在 Actions 里打 `::warning::`，不让流水线失败；
+   - 已知坑：Gitee 免费仓库跨洋上传 22 MB 不稳定，v1.0.3 那次强传耗时 26 分钟并以失败告终，因此后续版本才一度关闭 APK 上传（`58f579e`），现在改为**尽力而为**。
+
+App 内的「检查在线更新」仍**优先请求 Gitee、失败自动回退 GitHub**；Gitee 上有 APK 附件时直接用 Gitee 地址下载，没有时按 tag 拼 GitHub（并走 `gh-proxy.com` 等镜像）下载。
+
+> 历史补偿：若某个已发布版本的 Gitee Release 缺 APK 附件，可在本机用 Gitee OpenAPI 手动补传
+> `POST /repos/{owner}/{repo}/releases/{release_id}/attach_files`（form 字段 `file`），或等下一次发版由流水线自动补齐。
 
 ---
 
