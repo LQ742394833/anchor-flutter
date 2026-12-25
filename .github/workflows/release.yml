@@ -55,15 +55,24 @@ jobs:
           echo "build_number=${BUILD_NUM}" >> "$GITHUB_OUTPUT"
 
       - name: Decode Android Release Keystore (if Secrets configured)
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PWD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PWD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
-          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > android/app/upload-keystore.jks
-          cat <<EOF > android/key.properties
-          storePassword=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          keyPassword=${{ secrets.ANDROID_KEY_PASSWORD }}
-          keyAlias=${{ secrets.ANDROID_KEY_ALIAS }}
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 --decode > android/app/upload-keystore.jks
+            cat <<EOF > android/key.properties
+          storePassword=${KEYSTORE_PWD}
+          keyPassword=${KEY_PWD}
+          keyAlias=${KEY_ALIAS}
           storeFile=upload-keystore.jks
           EOF
+            echo "Release keystore configured."
+          else
+            echo "No ANDROID_KEYSTORE_BASE64 secret found; using debug signing."
+          fi
 
       - run: flutter pub get
 
@@ -95,13 +104,16 @@ jobs:
           files: release-dist/*
 
       - name: Mirror Release to Gitee (Optional — for China direct download)
-        if: ${{ secrets.GITEE_RELEASE_REPO != '' && secrets.GITEE_TOKEN != '' }}
         env:
           GITEE_REPO: ${{ secrets.GITEE_RELEASE_REPO }}
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
           TAG: ${{ steps.meta.outputs.tag }}
           VER: ${{ steps.meta.outputs.version }}
         run: |
+          if [ -z "$GITEE_REPO" ] || [ -z "$GITEE_TOKEN" ]; then
+            echo "Gitee mirror secrets not set; skipping."
+            exit 0
+          fi
           RELEASE_ID=$(curl -sS -X POST "https://gitee.com/api/v5/repos/${GITEE_REPO}/releases" \
             -H "Content-Type: application/json" \
             -d "{\"access_token\":\"${GITEE_TOKEN}\",\"tag_name\":\"${TAG}\",\"name\":\"Anchor Flutter ${TAG}\",\"body\":\"Auto-mirrored from GitHub Actions\",\"target_commitish\":\"main\"}" \
