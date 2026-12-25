@@ -17,6 +17,7 @@ class UiPrefs {
     this.tasksViewMode = 'list', // 'list' | 'status' | 'project'
     this.remindersEnabled = false,
     this.recentSearches = const <String>[],
+    this.ignoredUpdateVersion = '',
   });
 
   final String themeMode;
@@ -29,6 +30,7 @@ class UiPrefs {
   final String tasksViewMode;
   final bool remindersEnabled;
   final List<String> recentSearches;
+  final String ignoredUpdateVersion;
 
   double get textScaleFactor => switch (fontScale) {
         'sm' => 0.92,
@@ -48,6 +50,7 @@ class UiPrefs {
     String? tasksViewMode,
     bool? remindersEnabled,
     List<String>? recentSearches,
+    String? ignoredUpdateVersion,
   }) {
     return UiPrefs(
       themeMode: themeMode ?? this.themeMode,
@@ -60,6 +63,7 @@ class UiPrefs {
       tasksViewMode: tasksViewMode ?? this.tasksViewMode,
       remindersEnabled: remindersEnabled ?? this.remindersEnabled,
       recentSearches: recentSearches ?? this.recentSearches,
+      ignoredUpdateVersion: ignoredUpdateVersion ?? this.ignoredUpdateVersion,
     );
   }
 }
@@ -82,6 +86,7 @@ class PrefsStore {
   static const _kTasksViewMode = 'anchor_ui_tasks_view_mode';
   static const _kRemindersEnabled = 'anchor_ui_reminders_enabled';
   static const _kRecentSearches = 'anchor_ui_recent_searches';
+  static const _kIgnoredUpdateVersion = 'anchor_ui_ignored_update_v1';
 
   static const _kSyncProvider = 'anchor_sync_provider';
   static const _kSyncRepo = 'anchor_sync_repo';
@@ -108,6 +113,7 @@ class PrefsStore {
       tasksViewMode: prefs.getString(_kTasksViewMode) ?? 'list',
       remindersEnabled: prefs.getBool(_kRemindersEnabled) ?? false,
       recentSearches: prefs.getStringList(_kRecentSearches) ?? const <String>[],
+      ignoredUpdateVersion: prefs.getString(_kIgnoredUpdateVersion) ?? '',
     );
   }
 
@@ -123,6 +129,7 @@ class PrefsStore {
     await prefs.setString(_kTasksViewMode, ui.tasksViewMode);
     await prefs.setBool(_kRemindersEnabled, ui.remindersEnabled);
     await prefs.setStringList(_kRecentSearches, ui.recentSearches.take(8).toList());
+    await prefs.setString(_kIgnoredUpdateVersion, ui.ignoredUpdateVersion);
   }
 
   Future<SyncConfig> loadSyncConfig() async {

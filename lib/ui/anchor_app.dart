@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui';
 
 import 'package:anchor_mobile/l10n/strings.dart';
+import 'package:anchor_mobile/services/app_updater.dart';
 import 'package:anchor_mobile/storage/prefs_store.dart';
 import 'package:anchor_mobile/store/workbench_notifier.dart';
 import 'package:anchor_mobile/store/workbench_state.dart';
@@ -68,19 +70,67 @@ class AnchorShell extends ConsumerStatefulWidget {
 class _AnchorShellState extends ConsumerState<AnchorShell>
     with WidgetsBindingObserver {
   Timer? _midnightTimer;
+  Timer? _updateCheckTimer;
+  UpdateCheckResult? _availableUpdate;
+  double? _updateProgress;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _scheduleMidnightRefresh();
+    _scheduleSilentUpdateCheck();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _midnightTimer?.cancel();
+    _updateCheckTimer?.cancel();
     super.dispose();
+  }
+
+  void _scheduleSilentUpdateCheck() {
+    if (!Platform.isAndroid) return;
+    _updateCheckTimer?.cancel();
+    _updateCheckTimer = Timer(const Duration(seconds: 2), () async {
+      try {
+        final res = await AppUpdater().checkForUpdate();
+        if (!mounted || !res.available || res.downloadUrl.isEmpty) return;
+        final ignored = ref.read(workbenchProvider).uiPrefs.ignoredUpdateVersion;
+        if (ignored == res.latestVersion) return;
+        setState(() => _availableUpdate = res);
+      } catch (_) {
+        // Silent background check: ignore offline/network errors.
+      }
+    });
+  }
+
+  Future<void> _startBannerUpdate(UpdateCheckResult update) async {
+    if (_updateProgress != null) return;
+    setState(() => _updateProgress = 0.0);
+    try {
+      await AppUpdater().downloadAndInstallApk(
+        update.downloadUrl,
+        onProgress: (p) {
+          if (mounted) setState(() => _updateProgress = p);
+        },
+      );
+      if (mounted) {
+        setState(() {
+          _updateProgress = null;
+          _availableUpdate = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _updateProgress = null);
+        ref.read(workbenchProvider.notifier).showToast(
+              '下载更新失败：$e',
+              isError: true,
+            );
+      }
+    }
   }
 
   @override
@@ -340,6 +390,83 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
               ),
             ),
           ),
+
+          // Floating Liquid Glass Update Banner (auto-shown when newer release is available)
+          if (_availableUpdate != null)
+            Positioned(
+              left: 14,
+              right: 14,
+              top: topBarHeight + 8,
+              child: LiquidGlassSurface(
+                borderRadius: BorderRadius.circular(16),
+                blur: 20,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(LucideIcons.sparkles, size: 17, color: t.accent),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            s.t(
+                              '发现新版本 v${_availableUpdate!.latestVersion}',
+                              'Update v${_availableUpdate!.latestVersion} available',
+                            ),
+                            style: TextStyle(color: t.text1, fontSize: 13.5, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        if (_updateProgress == null) ...[
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: () {
+                              final ver = _availableUpdate!.latestVersion;
+                              setState(() => _availableUpdate = null);
+                              notifier.updateUiPrefs((p) => p.copyWith(ignoredUpdateVersion: ver));
+                            },
+                            child: Text(s.t('忽略', 'Ignore'), style: TextStyle(color: t.text3, fontSize: 12)),
+                          ),
+                          const SizedBox(width: 4),
+                          FilledButton(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: t.accent,
+                              foregroundColor: t.accentInk,
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            ),
+                            onPressed: () => _startBannerUpdate(_availableUpdate!),
+                            child: Text(s.t('立即更新', 'Update'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                          ),
+                        ] else
+                          Text(
+                            '${((_updateProgress ?? 0) * 100).toStringAsFixed(0)}%',
+                            style: TextStyle(color: t.accent, fontSize: 12.5, fontWeight: FontWeight.w700),
+                          ),
+                      ],
+                    ),
+                    if (_updateProgress != null) ...[
+                      const SizedBox(height: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(
+                          value: _updateProgress,
+                          minHeight: 5,
+                          backgroundColor: t.bgSubtle,
+                          valueColor: AlwaysStoppedAnimation<Color>(t.accent),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
 
           AnchorToastOverlay(
             toast: state.toast,
