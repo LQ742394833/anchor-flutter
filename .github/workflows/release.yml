@@ -123,25 +123,42 @@ jobs:
           APK_NAME="anchor-flutter-v${VER}-arm64-v8a.apk"
           GH_URL="https://github.com/${GITHUB_REPO}/releases/download/${TAG}/${APK_NAME}"
           MIRROR_URL="https://gh-proxy.com/${GH_URL}"
-          BODY="Anchor Flutter ${TAG}\n\nAPK（国内镜像）：${MIRROR_URL}\nAPK（GitHub 直连）：${GH_URL}\nSHA-256：见附件 ${APK_NAME}.sha256"
+          BODY=$(printf 'Anchor Flutter %s\n\nAPK（国内镜像）：%s\nAPK（GitHub 直连）：%s\nSHA-256：见附件 %s.sha256' \
+            "${TAG}" "${MIRROR_URL}" "${GH_URL}" "${APK_NAME}")
           API="https://gitee.com/api/v5/repos/${GITEE_REPO}"
 
           # 1) 先按 tag 查已有 Release：已存在就 PATCH 刷新正文，不存在才 POST 新建。
           #    这样 workflow_dispatch 重跑同一 tag 不会因「release 已存在」报错。
+          #    注意：Gitee PATCH /releases/{id} 是「整体更新」，必须同时带
+          #    tag_name / name / target_commitish，否则返回 400。
+          #    body 含中文与换行，统一用 jq 生成 JSON 文件再 --data-binary，避免 shell 转义坑。
           RELEASE_ID=$(curl -sS --max-time 30 "${API}/releases/tags/${TAG}?access_token=${GITEE_TOKEN}" \
             | jq -r '.id // empty')
           if [ -n "$RELEASE_ID" ]; then
             echo "Gitee release exists (id=${RELEASE_ID}), refreshing body."
+            jq -n --arg tag_name "${TAG}" \
+                  --arg name "Anchor Flutter ${TAG}" \
+                  --arg body "${BODY}" \
+                  --arg target_commitish "main" \
+              '{tag_name:$tag_name, name:$name, body:$body, target_commitish:$target_commitish}' \
+              > /tmp/gitee_body.json
             curl -sS --max-time 30 -o /tmp/gitee_release.json -w "PATCH HTTP %{http_code}\n" -X PATCH \
               "${API}/releases/${RELEASE_ID}?access_token=${GITEE_TOKEN}" \
               -H "Content-Type: application/json" \
-              -d "{\"name\":\"Anchor Flutter ${TAG}\",\"body\":\"${BODY}\"}" || true
+              --data-binary @/tmp/gitee_body.json || true
           else
             echo "Creating Gitee release ${TAG}."
+            jq -n --arg access_token "${GITEE_TOKEN}" \
+                  --arg tag_name "${TAG}" \
+                  --arg name "Anchor Flutter ${TAG}" \
+                  --arg body "${BODY}" \
+                  --arg target_commitish "main" \
+              '{access_token:$access_token, tag_name:$tag_name, name:$name, body:$body, target_commitish:$target_commitish}' \
+              > /tmp/gitee_body.json
             curl -sS --max-time 30 -o /tmp/gitee_release.json -w "POST HTTP %{http_code}\n" -X POST \
               "${API}/releases" \
               -H "Content-Type: application/json" \
-              -d "{\"access_token\":\"${GITEE_TOKEN}\",\"tag_name\":\"${TAG}\",\"name\":\"Anchor Flutter ${TAG}\",\"body\":\"${BODY}\",\"target_commitish\":\"main\"}" || true
+              --data-binary @/tmp/gitee_body.json || true
             RELEASE_ID=$(jq -r '.id // empty' /tmp/gitee_release.json 2>/dev/null || true)
           fi
           if [ -z "$RELEASE_ID" ]; then
@@ -150,22 +167,30 @@ jobs:
           fi
           echo "Gitee release id: ${RELEASE_ID}"
 
-          # 2) 上传 APK 与 sha256（尽力而为）：先查已有附件避免重跑重复上传；
-          #    单个文件最多等 15 分钟（--max-time 900），失败只告警。
+          # 2) 上传 sha256 与 APK（尽力而为）：
+          #    - 先查已有附件避免重跑重复上传；
+          #    - 先传 64 字节的 .sha256（几乎必成功），再传 ~22MB 的 APK；
+          #    - APK 跨境上传历史实测 15 分钟内超时（v1.0.3 跑满 26 分钟失败），
+          #      这里收紧到 7 分钟（--max-time 420），失败了就 break，不再白等；
+          #    - 任何失败只 ::warning::，正文双链接始终可用，不阻断发版。
           EXISTING=$(curl -sS --max-time 30 "${API}/releases/${RELEASE_ID}?access_token=${GITEE_TOKEN}" \
             | jq -r '.assets[]?.name' 2>/dev/null || true)
-          for FILE in "release-dist/${APK_NAME}" "release-dist/${APK_NAME}.sha256"; do
+          for FILE in "release-dist/${APK_NAME}.sha256" "release-dist/${APK_NAME}"; do
             BASE=$(basename "${FILE}")
             if printf '%s\n' "$EXISTING" | grep -qx "${BASE}"; then
               echo "Gitee attachment ${BASE} already exists; skip."
               continue
             fi
             echo "Uploading ${BASE} to Gitee ..."
-            UP_STATUS=$(curl -sS --max-time 900 -o /tmp/gitee_upload.json -w "%{http_code}" \
+            UP_STATUS=$(curl -sS --max-time 420 -o /tmp/gitee_upload.json -w "%{http_code}" \
               -X POST "${API}/releases/${RELEASE_ID}/attach_files?access_token=${GITEE_TOKEN}" \
-              -F "file=@${FILE}")
-            echo "attach_files ${BASE} -> HTTP ${UP_STATUS}: $(head -c 200 /tmp/gitee_upload.json)"
+              -F "file=@${FILE}" || echo "000")
+            echo "attach_files ${BASE} -> HTTP ${UP_STATUS}: $(head -c 200 /tmp/gitee_upload.json 2>/dev/null || true)"
             if [ "${UP_STATUS}" != "201" ]; then
               echo "::warning::Gitee 附件 ${BASE} 上传失败（HTTP ${UP_STATUS}，正文链接仍可用）"
+              if [ "${BASE}" = "${APK_NAME}" ]; then
+                echo "APK 上传失败，放弃后续上传步骤（正文双链接已写入，流水线继续）。"
+                break
+              fi
             fi
           done

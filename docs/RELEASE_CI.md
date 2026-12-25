@@ -54,9 +54,11 @@ D:\Java\jdk-21\bin\keytool.exe -genkey -v `
    ```
 
    即使 v1.0.3 那种「Gitee 网页上没有 APK 附件」的情况，用户点正文里的镜像链接也能直接下到安装包。
-2. **APK 附件尽量传**：`attach_files` 上传 `apk` 与 `apk.sha256`（单文件最多等 15 分钟）。
+   - 已有 Release 走 `PATCH /releases/{id}`，**整体更新**：必须同时带 `tag_name`、`name`、`target_commitish`，只发 `name/body` 会被 Gitee 返回 400；
+   - 正文含中文与换行，统一用 `jq -n --arg ...` 生成 JSON 文件再 `curl --data-binary @file`，避免 shell 转义出错。
+2. **附件尽量传**：`attach_files` 先传 64 字节的 `apk.sha256`（几乎必成功），再传约 22 MB 的 `apk`（单文件超时 7 分钟 `--max-time 420`）。
    - 先查 Gitee 该 Release 已有附件，同名存在就跳过 —— workflow_dispatch 重跑同一 tag 不会重复上传；
-   - 上传失败（HTTP 非 201）只在 Actions 里打 `::warning::`，不让流水线失败；
+   - 上传失败（HTTP 非 201）只在 Actions 里打 `::warning::`，不让流水线失败；APK 失败后直接 `break`，不再继续白等；
    - 已知坑：Gitee 免费仓库跨洋上传 22 MB 不稳定，v1.0.3 那次强传耗时 26 分钟并以失败告终，因此后续版本才一度关闭 APK 上传（`58f579e`），现在改为**尽力而为**。
 
 App 内的「检查在线更新」仍**优先请求 Gitee、失败自动回退 GitHub**；Gitee 上有 APK 附件时直接用 Gitee 地址下载，没有时按 tag 拼 GitHub（并走 `gh-proxy.com` 等镜像）下载。
