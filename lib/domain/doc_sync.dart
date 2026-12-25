@@ -80,3 +80,134 @@ String? resolveDocAssetRelPath(String docRelPath, String rawSrc) {
   if (full.startsWith('docs/')) return full.substring('docs/'.length);
   return full;
 }
+
+/// Supported image attachment extensions aligned with Anchor PC v1.8.1+.
+const Set<String> kImageAttachmentExtensions = <String>{
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.webp',
+  '.svg',
+  '.bmp',
+  '.avif',
+};
+
+/// Supported image attachment MIME types aligned with Anchor PC v1.8.1+.
+const Set<String> kImageAttachmentMimeTypes = <String>{
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/gif',
+  'image/webp',
+  'image/svg+xml',
+  'image/bmp',
+  'image/x-ms-bmp',
+  'image/avif',
+};
+
+const Set<String> _kNativelyDecodableImageExtensions = <String>{
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.webp',
+  '.bmp',
+};
+
+const Set<String> _kNativelyDecodableImageMimes = <String>{
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/gif',
+  'image/webp',
+  'image/bmp',
+  'image/x-ms-bmp',
+};
+
+String _extractCleanExtension(String pathOrName) {
+  var cleaned = pathOrName.trim();
+  final qIdx = cleaned.indexOf('?');
+  if (qIdx >= 0) cleaned = cleaned.substring(0, qIdx);
+  final hIdx = cleaned.indexOf('#');
+  if (hIdx >= 0) cleaned = cleaned.substring(0, hIdx);
+  final slashIdx = cleaned.lastIndexOf('/');
+  final backslashIdx = cleaned.lastIndexOf('\\');
+  final sepIdx = slashIdx > backslashIdx ? slashIdx : backslashIdx;
+  final base = sepIdx >= 0 ? cleaned.substring(sepIdx + 1) : cleaned;
+  final dotIdx = base.lastIndexOf('.');
+  if (dotIdx <= 0 || dotIdx == base.length - 1) return '';
+  return base.substring(dotIdx).toLowerCase();
+}
+
+String _normalizeMime(String? mimeType) {
+  if (mimeType == null) return '';
+  final base = mimeType.split(';').first.trim().toLowerCase();
+  return base;
+}
+
+/// Infers canonical MIME type from an image file path/name, or null if unknown.
+String? inferImageMimeFromPath(String pathOrName) {
+  return switch (_extractCleanExtension(pathOrName)) {
+    '.png' => 'image/png',
+    '.jpg' || '.jpeg' => 'image/jpeg',
+    '.gif' => 'image/gif',
+    '.webp' => 'image/webp',
+    '.svg' => 'image/svg+xml',
+    '.bmp' => 'image/bmp',
+    '.avif' => 'image/avif',
+    _ => null,
+  };
+}
+
+/// Returns true if [pathOrName] has a recognized image attachment extension.
+bool isImageAttachmentPath(String pathOrName) {
+  final ext = _extractCleanExtension(pathOrName);
+  return ext.isNotEmpty && kImageAttachmentExtensions.contains(ext);
+}
+
+/// Returns true if [mimeType] represents a recognized image attachment MIME type.
+bool isImageAttachmentMime(String? mimeType) {
+  final norm = _normalizeMime(mimeType);
+  if (norm.isEmpty) return false;
+  return kImageAttachmentMimeTypes.contains(norm) || norm.startsWith('image/');
+}
+
+/// Returns true if an attachment should be treated as an image based on kind, MIME, or path.
+bool isImageAttachment({String? pathOrName, String? mimeType, String? kind}) {
+  if (kind == 'image') return true;
+  if (isImageAttachmentMime(mimeType)) return true;
+  if (pathOrName != null && isImageAttachmentPath(pathOrName)) return true;
+  return false;
+}
+
+/// Returns true if Flutter's built-in raster image codec can natively decode this image.
+/// Formats such as `.avif` (`image/avif`) and `.svg` (`image/svg+xml`) return `false`
+/// so callers can gracefully fall back to a placeholder card or external viewer.
+bool isNativelyDecodableImage({String? pathOrName, String? mimeType}) {
+  final normMime = _normalizeMime(mimeType);
+  if (normMime.isNotEmpty) {
+    if (_kNativelyDecodableImageMimes.contains(normMime)) return true;
+    if (normMime == 'image/avif' || normMime == 'image/svg+xml') return false;
+  }
+  if (pathOrName != null) {
+    final ext = _extractCleanExtension(pathOrName);
+    if (ext.isNotEmpty) {
+      return _kNativelyDecodableImageExtensions.contains(ext);
+    }
+  }
+  return false;
+}
+
+/// Returns a short uppercase badge label for graceful image fallback rendering.
+String describeImageFallbackLabel({String? pathOrName, String? mimeType}) {
+  final normMime = _normalizeMime(mimeType);
+  if (normMime == 'image/avif') return 'AVIF';
+  if (normMime == 'image/svg+xml') return 'SVG';
+  if (normMime == 'image/bmp' || normMime == 'image/x-ms-bmp') return 'BMP';
+  if (pathOrName != null) {
+    final ext = _extractCleanExtension(pathOrName);
+    if (ext.length > 1) return ext.substring(1).toUpperCase();
+  }
+  return 'IMAGE';
+}

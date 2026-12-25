@@ -659,11 +659,37 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                '${s.appName} Mobile (Flutter) · v$kAppVersion',
-                style: TextStyle(color: t.text1, fontSize: 16, fontWeight: FontWeight.w700),
+              Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: Image.asset(
+                      'assets/app_icon.png',
+                      width: 48,
+                      height: 48,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${s.appName} Mobile (Flutter)',
+                          style: TextStyle(color: t.text1, fontSize: 16, fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'v$kAppVersion',
+                          style: TextStyle(color: t.text3, fontSize: 12.5, fontWeight: FontWeight.w500),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 12),
               Text(
                 s.t(
                   '与 Anchor PC v1.8.0 严格共享 Git 数据契约（Gitee / GitHub / GitLab 直连），移动端零触碰 PC 专有文件（stickies.json / members.json / daily/* 等）。',
