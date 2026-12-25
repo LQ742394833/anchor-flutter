@@ -780,13 +780,16 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('v1.0.0 · Flutter 原生版', style: TextStyle(color: t.accent, fontSize: 14, fontWeight: FontWeight.w700)),
+              Text('v$kAppVersion · Flutter 原生版', style: TextStyle(color: t.accent, fontSize: 14, fontWeight: FontWeight.w700)),
               const SizedBox(height: 8),
               Text(
                 '• 5 大核心页签：待办（列表/状态看板/项目看板）、日程（农历/周月切换）、知识库（目录树/Markdown/PDF）、随手记、复盘\n'
                 '• Gitee / GitHub / GitLab 直连双向同步，与 PC 端严格互通\n'
                 '• 11 套诗境皮肤 × 5 档强调色 × 4 档字号\n'
-                '• 全局搜索、回收站、JSON 备份恢复、30 天本地提醒',
+                '• 全局搜索、回收站、JSON 备份恢复、30 天本地提醒\n'
+                '• 知识星球关系图谱：文档引用自动成图，支持单指平移、双指缩放与搜索飞跃定位\n'
+                '• 支持 .bmp / .avif 图片附件，原生解码不支持的格式自动降级为优雅卡片\n'
+                '• iOS 全套品牌应用图标 + 关于页品牌图展示',
                 style: TextStyle(color: t.text2, fontSize: 13, height: 1.65),
               ),
             ],
