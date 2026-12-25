@@ -121,6 +121,9 @@ class _DocReaderPageState extends ConsumerState<DocReaderPage> {
             tokens: t,
             context: context,
             onCopyToast: (msg) => ref.read(workbenchProvider.notifier).showToast(msg),
+            docRelPath: widget.relPath,
+            loadImageBytes: (p) => ref.read(workbenchProvider.notifier).loadAttachmentBytes(p),
+            skinId: state.uiPrefs.skinId,
           )
         : const ParsedMarkdownResult(blocks: <Widget>[], toc: <MarkdownTocItem>[]);
 

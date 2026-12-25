@@ -90,6 +90,14 @@ const COLOR_TOKEN_FIELDS = [
   ['codeComment', '--code-comment'],
   ['codeKeyword', '--code-keyword'],
   ['codeString', '--code-string'],
+  // Markdown 语义令牌（源自 PC v1.8.2，各诗境独立覆写：高亮底、五色提示块、加粗墨色）
+  ['mdMarkBg', '--md-mark-bg'],
+  ['mdCalloutNote', '--md-callout-note'],
+  ['mdCalloutTip', '--md-callout-tip'],
+  ['mdCalloutImportant', '--md-callout-important'],
+  ['mdCalloutWarning', '--md-callout-warning'],
+  ['mdCalloutCaution', '--md-callout-caution'],
+  ['mdStrong', '--md-strong'],
 ];
 
 function stripCommentsAndAtRules(css) {
@@ -209,7 +217,11 @@ function buildResolvedMap(blocks, { theme, accent, skin }) {
   const out = {};
   for (const [field, cssVar] of COLOR_TOKEN_FIELDS) {
     const resolved = resolveVar(cssVar, merged);
-    const argb = parseCssColorToArgbInt(resolved);
+    let argb = parseCssColorToArgbInt(resolved);
+    // `--md-strong: currentColor` 表示沿用正文墨色（CSS 关键字无法转 ARGB），回落同一诗境的 --text-1
+    if (argb === null && resolved && resolved.trim().toLowerCase() === 'currentcolor') {
+      argb = parseCssColorToArgbInt(resolveVar('--text-1', merged));
+    }
     if (argb === null) {
       throw new Error(`Unable to parse color for ${cssVar} (resolved="${resolved}") in ${skin}/${theme}/${accent}`);
     }

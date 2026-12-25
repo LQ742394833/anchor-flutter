@@ -777,6 +777,39 @@ class WorkbenchNotifier extends Notifier<WorkbenchState> {
     return bytes;
   }
 
+  /// 读取文档正文引用的图片/附件二进制（对齐 PC 附件资源加载链路）。
+  ///
+  /// 入参 [assetRelPath] 为 `resolveDocAssetRelPath` 的产物：
+  /// - `attachments/<id>.<ext>`：仓库根下附件，同步树中已登记在 `assetShas['attachments/...']`；
+  /// - 其余视为 `docs/` 下的随文资源，同步树中登记在 `assetShas['docs/...']`。
+  ///
+  /// 命中顺序：本地 blob 缓存 → `assetShas` 中的 git blob sha 直取 → 拉取 branch tree 定位。
+  /// 返回 `null` 表示远端未找到该资源，由调用方展示降级卡片。
+  Future<Uint8List?> loadAttachmentBytes(String assetRelPath) async {
+    final norm = normalizeDocRelPath(assetRelPath);
+    if (norm.isEmpty) return null;
+    final cached = await _storage.loadCachedBlob(norm);
+    if (cached != null) return cached;
+    if (!state.syncConfig.isConfigured) return null;
+
+    final repoPath = norm.startsWith('attachments/') || norm.startsWith('docs/') ? norm : 'docs/$norm';
+    final client = createRemoteClient(state.syncConfig);
+    final sha = state.syncState.assetShas[repoPath];
+    if (sha != null && sha.isNotEmpty) {
+      final bytes = await client.getBlobBytes(sha);
+      await _storage.saveCachedBlob(norm, bytes);
+      return bytes;
+    }
+    final branch = state.syncConfig.branch.trim().isEmpty ? 'main' : state.syncConfig.branch.trim();
+    final info = await client.getBranch(branch);
+    final tree = await client.getTree(info.sha);
+    final match = tree.where((e) => e.path == repoPath).firstOrNull;
+    if (match == null) return null;
+    final bytes = await client.getBlobBytes(match.sha);
+    await _storage.saveCachedBlob(norm, bytes);
+    return bytes;
+  }
+
   /// Reads all locally cached Markdown documents for instant initial Knowledge Planet rendering.
   Future<Map<String, String>> loadAllCachedDocContents() async {
     final contents = <String, String>{};
