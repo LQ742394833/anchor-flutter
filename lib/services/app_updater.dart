@@ -10,8 +10,10 @@ const String kUpdateGitHubRepo = String.fromEnvironment(
   'UPDATE_GITHUB_REPO',
   defaultValue: 'LQ742394833/anchor-flutter',
 );
-const String kUpdateGiteeRepo =
-    String.fromEnvironment('UPDATE_GITEE_REPO', defaultValue: '');
+const String kUpdateGiteeRepo = String.fromEnvironment(
+  'UPDATE_GITEE_REPO',
+  defaultValue: 'xiaoaijun/anchor-flutter',
+);
 
 class UpdateCheckResult {
   const UpdateCheckResult({
