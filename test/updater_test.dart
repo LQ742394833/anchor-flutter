@@ -37,5 +37,14 @@ void main() {
       expect(res.downloadUrl, 'https://example.com/arm64.apk');
       expect(res.source, 'github');
     });
+
+    test('buildApkDownloadCandidates prepends China mirrors for GitHub URLs', () {
+      const gh = 'https://github.com/u/r/releases/download/v1.0.6/app.apk';
+      final list = buildApkDownloadCandidates(gh);
+      expect(list.length, 3);
+      expect(list.first, 'https://ghfast.top/$gh');
+      expect(list.last, gh);
+      expect(buildApkDownloadCandidates('https://gitee.com/u/r/a.apk'), ['https://gitee.com/u/r/a.apk']);
+    });
   });
 }

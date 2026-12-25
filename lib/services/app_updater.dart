@@ -96,6 +96,22 @@ UpdateCheckResult parseReleasePayload(
   );
 }
 
+/// Builds an ordered list of APK download URLs.
+/// For `github.com` release URLs, tries fast China accelerator mirrors first
+/// before falling back to direct GitHub.
+List<String> buildApkDownloadCandidates(String url) {
+  final clean = url.trim();
+  if (clean.isEmpty) return const <String>[];
+  if (clean.startsWith('https://github.com/')) {
+    return <String>[
+      'https://ghfast.top/$clean',
+      'https://gh-proxy.com/$clean',
+      clean,
+    ];
+  }
+  return <String>[clean];
+}
+
 class AppUpdater {
   AppUpdater({Dio? dio})
       : _dio = dio ??
@@ -194,19 +210,42 @@ class AppUpdater {
     }
     final apkFile =
         File('${updatesDir.path}${Platform.pathSeparator}anchor-update.apk');
-    if (await apkFile.exists()) {
-      await apkFile.delete();
+    final candidates = buildApkDownloadCandidates(downloadUrl);
+    Object? lastError;
+
+    for (final candidate in candidates) {
+      if (await apkFile.exists()) {
+        await apkFile.delete();
+      }
+      try {
+        await _dio.download(
+          candidate,
+          apkFile.path,
+          options: Options(
+            receiveTimeout: const Duration(minutes: 3),
+            followRedirects: true,
+          ),
+          onReceiveProgress: (received, total) {
+            if (total > 0 && onProgress != null) {
+              onProgress((received / total).clamp(0.0, 1.0));
+            }
+          },
+        );
+        // Guard against mirror returning a tiny HTML error page instead of an APK (>1 MiB).
+        if (await apkFile.exists() && await apkFile.length() > 1024 * 1024) {
+          lastError = null;
+          break;
+        }
+        lastError = Exception('下载文件异常（体积过小）');
+      } catch (e) {
+        lastError = e;
+      }
     }
 
-    await _dio.download(
-      downloadUrl,
-      apkFile.path,
-      onReceiveProgress: (received, total) {
-        if (total > 0 && onProgress != null) {
-          onProgress((received / total).clamp(0.0, 1.0));
-        }
-      },
-    );
+    if (lastError != null) {
+      if (await apkFile.exists()) await apkFile.delete();
+      throw lastError;
+    }
 
     await _channel.invokeMethod<bool>('installApk', <String, dynamic>{
       'path': apkFile.path,
