@@ -600,6 +600,20 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
             ? s.t('发现新版本 v${res.latestVersion}（来源：${res.source}）', 'New version v${res.latestVersion} available')
             : s.t('当前已是最新版本 v$kAppVersion', 'Already up to date (v$kAppVersion)');
       });
+      if (res.available && Platform.isAndroid && res.downloadUrl.isNotEmpty && mounted) {
+        final ok = await showAnchorConfirm(
+          context: context,
+          title: s.t('发现新版本 v${res.latestVersion}', 'New Version v${res.latestVersion}'),
+          message: res.releaseNotes.trim().isNotEmpty
+              ? res.releaseNotes.trim()
+              : s.t('当前版本 v$kAppVersion，是否立即下载并覆盖安装？', 'Download and install v${res.latestVersion} now?'),
+          confirmLabel: s.t('立即更新', 'Update Now'),
+          cancelLabel: s.cancel,
+        );
+        if (ok && mounted) {
+          await _onDownloadAndInstall(s);
+        }
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {

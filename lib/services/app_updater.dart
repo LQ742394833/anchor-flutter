@@ -115,6 +115,7 @@ class AppUpdater {
     String giteeRepo = kUpdateGiteeRepo,
     String githubRepo = kUpdateGitHubRepo,
   }) async {
+    UpdateCheckResult? giteeResult;
     if (giteeRepo.trim().isNotEmpty) {
       try {
         final slug = giteeRepo.trim();
@@ -128,8 +129,7 @@ class AppUpdater {
             source: 'gitee',
             fallbackHtmlUrl: 'https://gitee.com/$slug/releases',
           );
-          // Only use Gitee result when an APK asset is actually attached (or already up-to-date);
-          // otherwise fall back to GitHub Releases so downloadUrl is never empty.
+          giteeResult = parsed;
           if (!parsed.available || parsed.downloadUrl.isNotEmpty) {
             return parsed;
           }
@@ -140,17 +140,36 @@ class AppUpdater {
     }
 
     final slug = githubRepo.trim();
-    final resp = await _dio.get<dynamic>(
-      'https://api.github.com/repos/$slug/releases/latest',
-      options: Options(headers: const {'Accept': 'application/vnd.github+json'}),
-    );
-    if (resp.data is Map<String, dynamic>) {
-      return parseReleasePayload(
-        resp.data as Map<String, dynamic>,
-        currentVersion: currentVersion,
-        source: 'github',
-        fallbackHtmlUrl: 'https://github.com/$slug/releases/latest',
+    try {
+      final resp = await _dio.get<dynamic>(
+        'https://api.github.com/repos/$slug/releases/latest',
+        options: Options(headers: const {'Accept': 'application/vnd.github+json'}),
       );
+      if (resp.data is Map<String, dynamic>) {
+        return parseReleasePayload(
+          resp.data as Map<String, dynamic>,
+          currentVersion: currentVersion,
+          source: 'github',
+          fallbackHtmlUrl: 'https://github.com/$slug/releases/latest',
+        );
+      }
+    } catch (_) {
+      // If GitHub API is rate-limited/blocked but Gitee already told us the latest tag,
+      // fall back to the canonical GitHub release asset URL for that tag.
+      if (giteeResult != null && giteeResult.available) {
+        final ver = giteeResult.latestVersion;
+        return UpdateCheckResult(
+          available: true,
+          currentVersion: currentVersion,
+          latestVersion: ver,
+          releaseNotes: giteeResult.releaseNotes,
+          downloadUrl:
+              'https://github.com/$slug/releases/download/v$ver/anchor-flutter-v$ver-arm64-v8a.apk',
+          htmlUrl: 'https://github.com/$slug/releases/tag/v$ver',
+          source: 'github-fallback',
+        );
+      }
+      rethrow;
     }
     throw Exception('无法解析发版清单响应');
   }
