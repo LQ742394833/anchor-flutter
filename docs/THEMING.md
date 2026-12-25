@@ -224,8 +224,9 @@ interface PoeticThemePreset {
   - `borderColor`：`--card-bd`；`flat`：纯印皮肤 `pure-print` 为 `true`，无渐变、无投影、边框改用 `--line`；
   - `decoration({radius, pressed, small, borderColor})` 生成 `BoxDecoration`；`context.cardTokens` 扩展读取（未注入时按极性与 `resolveAnchorTokens` 即时兜底）。
 - **`anchor_theme.dart`** — 构建 `ThemeData` 时同步注入 `AnchorCardTokens.resolve(...)`，与 `AnchorTokens` 一并进 `extensions`（偏好切换时随主题重建）。
-- **`liquid_glass.dart`** — `anchorCardDecoration(context, radius: 15, pressed: false, small: false, borderColor: ...)` 改为委托 `context.cardTokens.decoration(...)`；新增 `AnchorCardPressable`（按下切 `--card-sh-press` 投影 + `pressedScale` 缩放，供知识库行使用）。
-- 覆盖面：设置分组 `_GroupCard`（圆角 18，去掉内部水平内边距改由各行自补 14）、关于页历史版本折叠卡、知识库每行独立卡片、`anchorCardDecoration` 的其他调用方（随手记 / 复盘 / 日程 / 待办卡片）。
+- **`liquid_glass.dart`** — `anchorCardDecoration(context, radius: 15, pressed: false, small: false, borderColor: ...)` 改为委托 `context.cardTokens.decoration(...)`；`AnchorCardPressable`（按下切 `--card-sh-press` 投影 + `pressedScale` 缩放）由 `AnchorSquareIconButton`（立体方形圆角图标按钮，36×36、圆角 11、可按压缩放 0.94）使用。
+- 覆盖面：设置分组 `_GroupCard`（圆角 18，去掉内部水平内边距改由各行自补 14）、关于页历史版本折叠卡、`anchorCardDecoration` 的其他调用方（知识库分组卡片 / 随手记 / 复盘 / 日程 / 待办卡片）。
+- **v1.9.1 调淡**：`shadows`（浅 `0.04/0.06/0.10` 三层、深 `0.18/0.22/0.30`）、`shadowsPressed`、`shadowsSmall` 整体减淡，`borderColor` 透明度同步收敛；知识库行恢复为单张分组卡片内平铺行（不再每行独立卡片）。
 
 ---
 

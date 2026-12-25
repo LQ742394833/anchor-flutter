@@ -11,6 +11,7 @@ import 'package:anchor_mobile/ui/sheets/trash_sheet.dart';
 import 'package:anchor_mobile/ui/theme/anchor_card_tokens.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
+import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
 import 'package:anchor_mobile/ui/widgets/motion.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,6 +21,16 @@ import 'package:material_ui/material_ui.dart';
 /// 设置子页：v1.9.0 起「更新日志」并入「关于锚点」页，不再作为独立子页。
 enum _SettingsPage { main, theme, font, storage, about }
 
+/// 设置页（v1.9.1 起改为全屏页）：
+///
+/// 职责：
+/// - 以 `Navigator.push(MaterialPageRoute)` 方式推入的全屏页面，替代 v1.9.0 的底部抽屉；
+/// - 顶部固定 header（左方形圆角关闭/返回按钮 + 居中标题），内容区为隐藏滚动条的 `ListView`；
+/// - 主列表 → 二级页（主题/字体/存储/关于）通过页内 `_page` 状态切换，不额外压栈；
+/// - 「远程同步设置」「回收站」仍以底部抽屉浮于本页之上，关闭后回到设置页。
+///
+/// 协作对象：`anchor_app.dart`（顶部设置按钮 push 本页）、`sync_sheet.dart` / `trash_sheet.dart`（子弹层）、
+/// `liquid_glass.dart`（`AnchorSquareIconButton` 方形圆角图标按钮）。
 class SettingsSheet extends ConsumerStatefulWidget {
   const SettingsSheet({super.key});
 
@@ -86,52 +97,55 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
       _SettingsPage.about => s.setAbout,
     };
 
-    return SizedBox(
-      height: MediaQuery.of(context).size.height * 0.86,
-      child: Column(
-        children: [
-          // Sheet Header with back navigation on sub-pages (matches PWA SheetHeader)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
-            child: Row(
-              children: [
-                if (_page == _SettingsPage.main)
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: Text(s.close, style: TextStyle(color: t.text3, fontSize: 14)),
+    return Scaffold(
+      backgroundColor: t.canvas,
+      // 全屏设置页：顶部安全区由 AppBar 自动处理；内容区 ListView 隐藏滚动条
+      appBar: AppBar(
+        backgroundColor: t.canvas,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        centerTitle: true,
+        automaticallyImplyLeading: false,
+        leadingWidth: 60,
+        leading: Padding(
+          padding: const EdgeInsets.only(left: 12),
+          child: Center(
+            child: _page == _SettingsPage.main
+                ? AnchorSquareIconButton(
+                    icon: LucideIcons.x,
+                    tooltip: s.close,
+                    onTap: () => Navigator.of(context).pop(),
                   )
-                else
-                  TextButton.icon(
-                    onPressed: () => setState(() => _page = _SettingsPage.main),
-                    icon: Icon(LucideIcons.chevronLeft, size: 17, color: t.text2),
-                    label: Text(s.t('返回', 'Back'), style: TextStyle(color: t.text2, fontSize: 14)),
+                : AnchorSquareIconButton(
+                    icon: LucideIcons.chevronLeft,
+                    tooltip: s.t('返回', 'Back'),
+                    onTap: () => setState(() => _page = _SettingsPage.main),
                   ),
-                Expanded(
-                  child: Text(
-                    pageTitle,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: t.text1, fontSize: 16, fontWeight: FontWeight.w700),
-                  ),
-                ),
-                const SizedBox(width: 64),
-              ],
-            ),
           ),
-          Divider(height: 1, color: t.hairlineSoft),
-
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-              children: switch (_page) {
-                _SettingsPage.main => _buildMainList(context, state, notifier, s),
-                _SettingsPage.theme => _buildThemePage(context, state, notifier, s),
-                _SettingsPage.font => _buildFontPage(context, state, notifier, s),
-                _SettingsPage.storage => _buildStoragePage(context, notifier, s),
-                _SettingsPage.about => _buildAboutPage(context, s),
-              },
-            ),
-          ),
-        ],
+        ),
+        title: Text(
+          pageTitle,
+          style: TextStyle(color: t.text1, fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Divider(height: 1, color: t.hairlineSoft),
+        ),
+      ),
+      body: ScrollConfiguration(
+        // 去掉 Android 默认的滚动条与 overscroll 光晕，滑动更干净
+        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false, overscroll: false),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+          children: switch (_page) {
+            _SettingsPage.main => _buildMainList(context, state, notifier, s),
+            _SettingsPage.theme => _buildThemePage(context, state, notifier, s),
+            _SettingsPage.font => _buildFontPage(context, state, notifier, s),
+            _SettingsPage.storage => _buildStoragePage(context, notifier, s),
+            _SettingsPage.about => _buildAboutPage(context, s),
+          },
+        ),
       ),
     );
   }
@@ -231,7 +245,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           title: '${syncProviderLabel(syncCfg.provider)} ${s.t('同步设置', 'Sync')}',
           value: syncCfg.isConfigured ? '${syncCfg.repo} · ${syncCfg.branch}' : s.t('尚未配置', 'Not set'),
           onTap: () {
-            Navigator.of(context).pop();
+            // 全屏设置页上直接浮出同步抽屉，关闭后回到设置页（不再 pop 设置页）
             showAnchorSheet<void>(
               context: context,
               builder: (_) => const SyncSheet(),
@@ -261,7 +275,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           title: s.t('回收站', 'Trash'),
           value: trashCount > 0 ? s.t('$trashCount 条', '$trashCount items') : s.t('空', 'Empty'),
           onTap: () {
-            Navigator.of(context).pop();
+            // 同理：回收站抽屉浮在当前设置页之上，关闭后仍停留在设置页
             showAnchorSheet<void>(
               context: context,
               builder: (_) => const TrashSheet(),

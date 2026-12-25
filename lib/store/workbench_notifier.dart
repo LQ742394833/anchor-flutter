@@ -169,6 +169,16 @@ class WorkbenchNotifier extends Notifier<WorkbenchState> {
     await _prefs.saveUiPrefs(next);
   }
 
+  /// 切换当前页签（v1.9.1 卡顿修复）。
+  ///
+  /// 为什么单独开方法：切页签不写 `uiPrefs`，避免 `ref.watch(workbenchProvider)`
+  /// 的壳层与 `AnchorApp` 的 `select(uiPrefs)` 被触发（换主题、重建 MaterialApp、
+  /// 重算 5 个页签）。这里只落盘页签名并标记 `activeTab` 已由 `AnchorShell` 局部状态处理，
+  /// 下次冷启动由 `PrefsStore.loadUiPrefs` 读回上次页签。
+  Future<void> saveActiveTab(AnchorTab tab) async {
+    await _prefs.saveActiveTab(tab);
+  }
+
   // ── Sync Config & Operations ───────────────────────────────────────────────
 
   Future<void> saveSyncConfig(SyncConfig config) async {

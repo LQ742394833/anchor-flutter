@@ -125,6 +125,15 @@ class PrefsStore {
     );
   }
 
+  /// 仅持久化当前页签（不重写其余偏好）。
+  ///
+  /// 供 `WorkbenchNotifier.setActiveTab` 使用：切换页签属于纯导航动作，
+  /// 不应触发 `uiPrefs` 变化进而重建主题与全部页签。
+  Future<void> saveActiveTab(AnchorTab tab) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kActiveTab, tab.name);
+  }
+
   Future<void> saveUiPrefs(UiPrefs ui) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kThemeMode, ui.themeMode);

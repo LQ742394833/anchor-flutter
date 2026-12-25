@@ -262,9 +262,9 @@ BoxDecoration anchorCardDecoration(
 
 /// 可按压的立体卡片容器：按下时切换 `--card-sh-press` 投影 + 轻微缩放。
 ///
-/// 适用场景：知识库目录 / 文件行（`_TreeRow`）这类「独立成卡」的可点击行。
+/// 适用场景：可点击的立体控件（如 [AnchorSquareIconButton] 方形圆角图标按钮）。
 /// 与 [PressableScale] 的差异：本组件自身持有按压态，因此能把按下时的投影变化一并绘出
-/// （对齐 PWA `.m-frow:active { box-shadow: var(--card-sh-press) }`）。
+/// （对齐 PWA `.m-iconbtn:active { box-shadow: var(--card-hi), var(--card-sh-press) }`）。
 class AnchorCardPressable extends StatefulWidget {
   const AnchorCardPressable({
     super.key,
@@ -276,6 +276,7 @@ class AnchorCardPressable extends StatefulWidget {
     this.margin,
     this.haptics = true,
     this.pressed,
+    this.borderColor,
   });
 
   final Widget child;
@@ -290,6 +291,9 @@ class AnchorCardPressable extends StatefulWidget {
 
   /// 外部强制按压态（拖拽悬停等场景），非空时忽略内部指针状态
   final bool? pressed;
+
+  /// 覆盖描边色（默认取 `--card-bd`）
+  final Color? borderColor;
 
   @override
   State<AnchorCardPressable> createState() => _AnchorCardPressableState();
@@ -324,10 +328,97 @@ class _AnchorCardPressableState extends State<AnchorCardPressable> {
             radius: widget.radius,
             small: widget.small,
             pressed: active,
+            borderColor: widget.borderColor,
           ),
           child: widget.child,
         ),
       ),
     );
+  }
+}
+
+/// 立体方形圆角图标按钮（对齐 PWA `.m-iconbtn`）：关闭 / 返回 / 取消等图标按钮统一外观。
+///
+/// 职责：
+/// - 与卡片同一套立体令牌：顶部提亮渐变 + `--card-bd` 描边 + `--card-sh-sm` 小投影，
+///   按压切 `--card-sh-press` 并缩放到 [pressedScale]（默认 0.94，对齐 PWA `scale(0.94)`）；
+/// - 纯印皮肤下由 [AnchorCardTokens] 自动退为平面实色（无渐变、无投影）；
+/// - 命中区固定 [size]×[size]（默认 36，与 PWA 一致），圆角默认 11。
+///
+/// 协作对象：`settings_sheet.dart`、`search_sheet.dart`、`doc_reader_sheet.dart`、
+/// `knowledge_planet_page.dart` 等所有关闭 / 返回按钮；`anchor_card_tokens.dart` 提供视觉令牌。
+class AnchorSquareIconButton extends StatelessWidget {
+  const AnchorSquareIconButton({
+    super.key,
+    required this.icon,
+    required this.onTap,
+    this.tooltip,
+    this.size = 36,
+    this.radius = 11,
+    this.iconSize = 17,
+    this.iconColor,
+    this.backgroundColor,
+    this.haptics = true,
+  });
+
+  final IconData icon;
+  final VoidCallback? onTap;
+
+  /// 无障碍描述 / 长按提示（同时作为语义标签）
+  final String? tooltip;
+
+  /// 命中区边长（默认 36，与 PWA `.m-iconbtn` 一致）
+  final double size;
+
+  /// 圆角（默认 11，与 PWA 一致）
+  final double radius;
+
+  final double iconSize;
+
+  /// 图标颜色覆盖（如强调态、危险操作）；默认 `--text-2`
+  final Color? iconColor;
+
+  /// 背景覆盖（如激活态的 `accentSoft`）；默认使用卡片渐变
+  final Color? backgroundColor;
+
+  final bool haptics;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final enabled = onTap != null;
+    final child = SizedBox(
+      width: size,
+      height: size,
+      child: Center(
+        child: Icon(
+          icon,
+          size: iconSize,
+          color: enabled ? (iconColor ?? t.text2) : t.text4,
+        ),
+      ),
+    );
+
+    final button = AnchorCardPressable(
+      onTap: onTap,
+      radius: radius,
+      small: true,
+      pressedScale: 0.94,
+      haptics: haptics,
+      child: backgroundColor == null
+          ? child
+          : DecoratedBox(
+              decoration: BoxDecoration(
+                color: backgroundColor,
+                borderRadius: BorderRadius.circular(radius),
+              ),
+              child: child,
+            ),
+    );
+
+    final labelled = tooltip == null
+        ? button
+        : Tooltip(message: tooltip!, child: button);
+    return Semantics(button: true, label: tooltip, enabled: enabled, child: labelled);
   }
 }

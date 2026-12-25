@@ -40,6 +40,9 @@ class _AnchorAppState extends ConsumerState<AnchorApp> {
   @override
   Widget build(BuildContext context) {
     final prefs = ref.watch(workbenchProvider.select((s) => s.uiPrefs));
+    // Toast 提到 MaterialApp.builder 层：设置页 / 文档页等 push 出来的全屏路由与底部抽屉
+    // 都能看到 Toast，否则 Toast 留在 AnchorShell 的 Stack 里会被新路由盖住。
+    final toast = ref.watch(workbenchProvider.select((s) => s.toast));
     // 把「触感反馈」开关同步到全局 HapticTap，各调用点无需各自判断
     HapticTap.setEnabled(prefs.hapticsEnabled);
 
@@ -55,7 +58,15 @@ class _AnchorAppState extends ConsumerState<AnchorApp> {
           data: mq.copyWith(
             textScaler: TextScaler.linear(prefs.textScaleFactor),
           ),
-          child: child ?? const SizedBox.shrink(),
+          child: Stack(
+            children: [
+              child ?? const SizedBox.shrink(),
+              AnchorToastOverlay(
+                toast: toast,
+                onDismiss: () => ref.read(workbenchProvider.notifier).dismissToast(),
+              ),
+            ],
+          ),
         );
       },
       home: const AnchorShell(),
@@ -76,6 +87,13 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
   Timer? _updateCheckTimer;
   UpdateCheckResult? _availableUpdate;
   double? _updateProgress;
+
+  /// 当前页签（壳层局部状态，v1.9.1 卡顿修复）。
+  ///
+  /// 为什么不放回 `uiPrefs`：`uiPrefs` 一旦变化，`AnchorApp` 会重建 MaterialApp 与主题、
+  /// 壳层与 5 个页签全部重算，切页签就掉帧。这里只在壳层 setState 局部重建，
+  /// 页签名仍由 [WorkbenchNotifier.saveActiveTab] 异步落盘，下次冷启动照常恢复。
+  AnchorTab? _activeTab;
 
   @override
   void initState() {
@@ -160,7 +178,8 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
     final notifier = ref.read(workbenchProvider.notifier);
     final s = AnchorStrings(state.uiPrefs.lang);
     final t = context.tokens;
-    final activeTab = state.uiPrefs.activeTab;
+    // 首次构建取持久化偏好里的上次页签；之后由壳层 _activeTab 接管，不再经过 provider
+    final activeTab = _activeTab ??= state.uiPrefs.activeTab;
 
     final tabMetas = <({AnchorTab tab, String label, IconData icon})>[
       (tab: AnchorTab.tasks, label: s.tabTasks, icon: LucideIcons.circleCheck),
@@ -299,9 +318,9 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
           ),
           IconButton(
             tooltip: s.settings,
-            onPressed: () => showAnchorSheet<void>(
-              context: context,
-              builder: (_) => const SettingsSheet(),
+            // v1.9.1：设置页改为全屏页（push 新路由），不再用底部抽屉
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(builder: (_) => const SettingsSheet()),
             ),
             icon: Icon(LucideIcons.settings, size: 19, color: t.text2),
           ),
@@ -317,18 +336,15 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
 
           Padding(
             padding: EdgeInsets.only(top: topBarHeight),
-            child: TabSwitchTransition(
-              tabKey: activeTab,
-              child: IndexedStack(
-                index: activeTab.index,
-                children: const [
-                  TasksTab(),
-                  ScheduleTab(),
-                  KnowledgeTab(),
-                  NotesTab(),
-                  ReviewTab(),
-                ],
-              ),
+            child: IndexedStack(
+              index: activeTab.index,
+              children: const [
+                TasksTab(),
+                ScheduleTab(),
+                KnowledgeTab(),
+                NotesTab(),
+                ReviewTab(),
+              ],
             ),
           ),
 
@@ -375,9 +391,12 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
                             return Expanded(
                               child: PressableScale(
                                 pressedScale: 0.90,
-                                onTap: () => notifier.updateUiPrefs(
-                                  (p) => p.copyWith(activeTab: m.tab),
-                                ),
+                                onTap: () {
+                                  if (_activeTab == m.tab) return;
+                                  setState(() => _activeTab = m.tab);
+                                  // 只落盘页签名，不写 uiPrefs，避免整树重建
+                                  unawaited(notifier.saveActiveTab(m.tab));
+                                },
                                 child: Column(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
@@ -488,10 +507,6 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
               ),
             ),
 
-          AnchorToastOverlay(
-            toast: state.toast,
-            onDismiss: notifier.dismissToast,
-          ),
         ],
       ),
     );

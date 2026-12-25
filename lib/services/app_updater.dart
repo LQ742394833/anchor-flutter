@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 const String kAppVersion =
-    String.fromEnvironment('APP_VERSION', defaultValue: '1.9.0');
+    String.fromEnvironment('APP_VERSION', defaultValue: '1.9.1');
 const String kUpdateGitHubRepo = String.fromEnvironment(
   'UPDATE_GITHUB_REPO',
   defaultValue: 'LQ742394833/anchor-flutter',

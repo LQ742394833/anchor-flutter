@@ -524,11 +524,11 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                       child: Row(
                         children: [
-                          IconButton(
+                          AnchorSquareIconButton(
+                            icon: LucideIcons.arrowLeft,
                             tooltip: s.close,
-                            onPressed: () => Navigator.of(context).pop(),
-                            icon: Icon(LucideIcons.arrowLeft, size: 19, color: t.text1),
-                            visualDensity: VisualDensity.compact,
+                            iconSize: 18,
+                            onTap: () => Navigator.of(context).pop(),
                           ),
                           Expanded(
                             child: Column(
@@ -744,13 +744,12 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-                      padding: EdgeInsets.zero,
+                    AnchorSquareIconButton(
+                      icon: LucideIcons.minus,
                       tooltip: s.t('缩小', 'Zoom out'),
-                      onPressed: () => _zoomBy(1 / 1.25),
-                      icon: Icon(LucideIcons.minus, size: 15, color: t.text1),
+                      iconSize: 15,
+                      iconColor: t.text1,
+                      onTap: () => _zoomBy(1 / 1.25),
                     ),
                     GestureDetector(
                       onTap: () => _fitAll(animated: true),
@@ -767,13 +766,12 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
                         ),
                       ),
                     ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-                      padding: EdgeInsets.zero,
+                    AnchorSquareIconButton(
+                      icon: LucideIcons.plus,
                       tooltip: s.t('放大', 'Zoom in'),
-                      onPressed: () => _zoomBy(1.25),
-                      icon: Icon(LucideIcons.plus, size: 15, color: t.text1),
+                      iconSize: 15,
+                      iconColor: t.text1,
+                      onTap: () => _zoomBy(1.25),
                     ),
                   ],
                 ),
@@ -916,32 +914,23 @@ class _ControlIconBtn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return IconButton(
+    if (loading) {
+      return AnchorSquareIconButton(
+        icon: LucideIcons.radar,
+        tooltip: tooltip,
+        onTap: null,
+        backgroundColor: t.accentSoft,
+        iconColor: t.accent,
+      );
+    }
+    return AnchorSquareIconButton(
+      icon: icon,
       tooltip: tooltip,
-      onPressed: onPressed,
-      visualDensity: VisualDensity.compact,
-      constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-      padding: EdgeInsets.zero,
-      icon: loading
-          ? SizedBox(
-              width: 15,
-              height: 15,
-              child: CircularProgressIndicator(strokeWidth: 2, color: t.accent),
-            )
-          : Container(
-              padding: const EdgeInsets.all(6),
-              decoration: active
-                  ? BoxDecoration(
-                      color: t.accentSoft,
-                      borderRadius: BorderRadius.circular(10),
-                    )
-                  : null,
-              child: Icon(
-                icon,
-                size: 16,
-                color: active ? t.accent : t.text2,
-              ),
-            ),
+      size: 34,
+      iconSize: 16,
+      onTap: onPressed,
+      backgroundColor: active ? t.accentSoft : null,
+      iconColor: active ? t.accent : t.text2,
     );
   }
 }

@@ -381,59 +381,71 @@ class _KnowledgeTabState extends ConsumerState<KnowledgeTab> {
                               style: TextStyle(color: t.text3, fontSize: 12, fontWeight: FontWeight.w600),
                             ),
                           ),
-                          // 置顶区：每行独立立体卡片，行缝 8（与目录树区一致）
-                          ...pinned.map((rel) {
-                            final isDir = allDirs.contains(rel);
-                            return _TreeRow(
-                              name: isDir ? getBaseName(rel) : stripDocExtension(getBaseName(rel)),
-                              subtitle: rel,
-                              isDir: isDir,
-                              hasChildren: isDir,
-                              isExpanded: _expanded.contains(rel),
-                              isPdf: isPdfDocPath(rel),
-                              isHtml: isHtmlDocPath(rel),
-                              isPinned: true,
-                              isConflict: rel.contains('.conflict-'),
-                              depth: 0,
-                              onTap: () {
-                                if (isDir) {
-                                  setState(() => _expanded.add(rel));
-                                } else {
-                                  _openDoc(rel);
-                                }
-                              },
-                              onMore: () => _showRowMenu(
-                                relPath: rel,
-                                isDir: isDir,
-                                isPinned: true,
-                                s: s,
-                              ),
-                            );
-                          }),
-                          const SizedBox(height: 4),
+                          Container(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            decoration: anchorCardDecoration(context, radius: 16),
+                            child: Column(
+                              children: pinned.map((rel) {
+                                final isDir = allDirs.contains(rel);
+                                return _TreeRow(
+                                  name: isDir ? getBaseName(rel) : stripDocExtension(getBaseName(rel)),
+                                  subtitle: rel,
+                                  isDir: isDir,
+                                  hasChildren: isDir,
+                                  isExpanded: _expanded.contains(rel),
+                                  isPdf: isPdfDocPath(rel),
+                                  isHtml: isHtmlDocPath(rel),
+                                  isPinned: true,
+                                  isConflict: rel.contains('.conflict-'),
+                                  depth: 0,
+                                  onTap: () {
+                                    if (isDir) {
+                                      setState(() => _expanded.add(rel));
+                                    } else {
+                                      _openDoc(rel);
+                                    }
+                                  },
+                                  onMore: () => _showRowMenu(
+                                    relPath: rel,
+                                    isDir: isDir,
+                                    isPinned: true,
+                                    s: s,
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
                         ],
 
-                        // 目录树区：每行独立立体卡片（行缝 8 / 顶层 9），不再整块包大卡片
-                        if (flatMatches != null)
-                          ...flatMatches.map((e) => _TreeRow(
-                                name: stripDocExtension(e.name),
-                                subtitle: e.relPath,
-                                isDir: false,
-                                isPdf: isPdfDocPath(e.relPath),
-                                isHtml: isHtmlDocPath(e.relPath),
-                                isPinned: pinned.contains(e.relPath),
-                                isConflict: e.relPath.contains('.conflict-'),
-                                depth: 0,
-                                onTap: () => _openDoc(e.relPath),
-                                onMore: () => _showRowMenu(
-                                  relPath: e.relPath,
-                                  isDir: false,
-                                  isPinned: pinned.contains(e.relPath),
-                                  s: s,
-                                ),
-                              ))
-                        else
-                          ..._buildNodes(tree, 0, pinned, folderCounts, s),
+                        // Directory tree wrapped in ONE sleek rounded card (matches PWA ap-card)
+                        Container(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          decoration: anchorCardDecoration(context, radius: 16),
+                          child: Column(
+                            children: flatMatches != null
+                                ? flatMatches
+                                    .map((e) => _TreeRow(
+                                          name: stripDocExtension(e.name),
+                                          subtitle: e.relPath,
+                                          isDir: false,
+                                          isPdf: isPdfDocPath(e.relPath),
+                                          isHtml: isHtmlDocPath(e.relPath),
+                                          isPinned: pinned.contains(e.relPath),
+                                          isConflict: e.relPath.contains('.conflict-'),
+                                          depth: 0,
+                                          onTap: () => _openDoc(e.relPath),
+                                          onMore: () => _showRowMenu(
+                                            relPath: e.relPath,
+                                            isDir: false,
+                                            isPinned: pinned.contains(e.relPath),
+                                            s: s,
+                                          ),
+                                        ))
+                                    .toList()
+                                : _buildNodes(tree, 0, pinned, folderCounts, s),
+                          ),
+                        ),
                       ],
                     ),
             ),
@@ -698,11 +710,11 @@ class _DraggableTreeRowState extends State<_DraggableTreeRow> {
   }
 }
 
-/// 目录 / 文件行（对齐 PWA `KnowledgeTab.tsx` 的 `.m-frow`）：
-/// - 每行独立立体卡片（渐变纸面 + `--card-bd` 描边 + `--card-hi/--card-sh-sm`），行缝 8（顶层 9）
-/// - 按下切 `--card-sh-press` 投影 + 轻微缩放
-/// - 左侧可旋转箭头 + 强调色文件夹图标；目录右侧只留数字计数并 `tabular-nums` 右对齐
-/// - 更多按钮视觉 30、点击区 40（外层 `SizedBox(40×40)` 包裹 30×30 视觉容器）
+/// Compact directory/file row aligned with `anchor-pwa/src/tabs/KnowledgeTab.tsx`:
+/// - Single grouped card container (no heavy per-row boxes)
+/// - Left rotating chevron before accent folder icon
+/// - Recursive file count badge on folders
+/// - Aligned file indent (`indent + 20px`)
 class _TreeRow extends StatelessWidget {
   const _TreeRow({
     required this.name,
@@ -749,15 +761,9 @@ class _TreeRow extends StatelessWidget {
         ? t.accent.withValues(alpha: isExpanded ? 1.0 : 0.88)
         : (isPdf ? t.statusRed : (isHtml ? t.statusSky : t.text3));
 
-    // 行缝：顶层 9、子行 8（对齐 PWA `.m-frow { margin-bottom: 8px }` 与顶层 `.frow-wrap` 9px 口径）
-    final gap = depth == 0 ? 9.0 : 8.0;
-
-    return AnchorCardPressable(
+    return PressableScale(
       onTap: onTap,
-      radius: 12,
-      small: true,
       pressedScale: 0.985,
-      margin: EdgeInsets.only(bottom: gap),
       child: Padding(
         padding: EdgeInsets.fromLTRB(leftPad, 9, 4, 9),
         child: Row(
@@ -804,39 +810,18 @@ class _TreeRow extends StatelessWidget {
               Icon(LucideIcons.star, size: 12, color: t.statusOrange),
               const SizedBox(width: 6),
             ],
-            // 计数只留数字并右对齐（PWA `.m-frow .m-frow-count { margin-left:auto; text-align:right; tabular-nums }`）
-            if (fileCount != null)
+            if (fileCount != null) ...[
               Text(
                 '$fileCount',
-                style: TextStyle(
-                  color: t.text3,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w500,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
+                style: TextStyle(color: t.text3, fontSize: 11.5, fontWeight: FontWeight.w500),
               ),
-            // 更多按钮：视觉 30 / 点击区 40（外层 40×40 命中区 + 内层 30×30 视觉块）
-            SizedBox(
-              width: 40,
-              height: 40,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () {
-                  HapticTap.tap();
-                  onMore();
-                },
-                child: Center(
-                  child: Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: Colors.transparent,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(LucideIcons.ellipsisVertical, size: 17, color: t.text3),
-                  ),
-                ),
-              ),
+              const SizedBox(width: 2),
+            ],
+            IconButton(
+              icon: Icon(LucideIcons.ellipsisVertical, size: 15, color: t.text3),
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              padding: EdgeInsets.zero,
+              onPressed: onMore,
             ),
           ],
         ),

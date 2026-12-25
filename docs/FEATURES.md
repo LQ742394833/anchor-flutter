@@ -124,7 +124,7 @@ flowchart TB
 | 移动遮罩 | 移动期间全屏遮罩（`zIndex` 88）+「正在移动…」卡片，拦截误触 | 已实现 |
 | 撤销 | 移动 / 排序成功 Toast 带「撤销」（6 秒） | 已实现 |
 | 删除 | 二次确认；预检远端 sha、并发 3 路 DELETE，失败项入 `pendingDeletes` 下次补删；**不入回收站**（远端 DELETE 不可逆） | 已实现 |
-| 列表行立体化（v1.9.0） | 每行独立立体卡片（渐变纸面 + `--card-bd` + `--card-sh-sm`），行缝顶层 9 / 子行 8；按下切 `--card-sh-press` 投影 + 0.985 缩放；计数只留数字并 `tabular-nums` 右对齐；更多按钮视觉 30、点击区 40 | 已实现（v1.9.0） |
+| 列表行（v1.9.1 回退） | 恢复 v1.8.0 视觉：置顶区 / 目录树 / 搜索结果各包一张立体分组卡片（`anchorCardDecoration(radius: 16)`），行透明平铺（`PressableScale(0.985)`），无行缝；计数只留数字；更多按钮 32×32 图标按钮（`ellipsisVertical` 15px） | 已实现（v1.9.1） |
 | 知识星球横屏（v1.9.0） | 全应用唯一允许横屏的页面：顶栏旋转按钮 → `SystemChrome.setPreferredOrientations` 切横屏，退出恢复全局竖屏；视口横竖翻转后自动重排全图 | 已实现（v1.9.0） |
 
 ---
@@ -196,7 +196,9 @@ flowchart TB
 
 **实现落点**：`components/SettingsSheet.tsx`（1,297 行）+ `TrashSheet.tsx` + `SyncSheet.tsx`（650 行）+ `DailyDigestSheet.tsx` + `lib/backup.ts` + `services/reminders.ts` + `services/updater.ts` + `lib/share.ts`
 
-### 9.1 设置（iOS 分组内嵌卡片 + 二级页，v1.9.0 重构）
+### 9.1 设置（全屏页 + iOS 分组内嵌卡片 + 二级页，v1.9.1 改为全屏）
+
+> **v1.9.1**：设置不再是底部抽屉（`showAnchorSheet`），改为 `Navigator.push(MaterialPageRoute)` 全屏 `Scaffold` 页：AppBar 左方形圆角关闭 / 返回按钮（`AnchorSquareIconButton`）、标题居中、内容 `ListView` 关闭滚动条与 overscroll 光晕；主列表 → 二级页仍用页内 `_page` 切换；同步设置 / 回收站抽屉浮在本页之上。
 
 | 分组 | 条目 | 方案要点 | 状态 |
 | --- | --- | --- | --- |
@@ -209,7 +211,7 @@ flowchart TB
 | 数据 | 存储空间 | 分项清理（文档缓存保留脏文档 / PDF 缓存 / 附件缓存 / 离线资源缓存） | 已实现 |
 | 数据 | 回收站 | `TrashSheet`：已删除待办 / 随手记逐条恢复、彻底删除、清空；显示条数 | 已实现（v1.4.0） |
 | 数据 | 导出 / 恢复备份 | JSON 备份不含同步令牌；恢复二次确认，校验格式与版本 | 已实现 |
-| 关于 | 关于锚点 | 与当前版本合并为**单行**，右侧显示 `v1.9.0`，有新版本时带红点 | 已实现（v1.9.0 重构） |
+| 关于 | 关于锚点 | 与当前版本合并为**单行**，右侧显示 `v1.9.1`，有新版本时带红点 | 已实现（v1.9.0 重构） |
 | 关于 | 关于锚点页 | 品牌头（真实应用图标 + `Anchor 锚点` + 版本号）→ 版本与更新（发现新版本卡 + 检查更新 / 下载并安装）→ 历史版本（折叠列表，当前版本带圆点）→ 版权 `© 2026 Anchor · 与 PC 端 v1.8.3 数据互通` | 已实现（v1.9.0 重构） |
 | 关于 | 更新日志数据源 | 离线内置 `domain/changelog.dart`（与 PWA `changelog.ts` 同源），倒序 1.9.0 → 1.0.1，条目按新增/修复/优化着色；原「更新日志」独立子页已并入关于页 | 已实现（v1.9.0 合并） |
 

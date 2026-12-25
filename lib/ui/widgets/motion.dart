@@ -7,8 +7,7 @@ import 'package:material_ui/material_ui.dart';
 /// - [PressableScale]：给按钮 / 可点击行提供「按下轻微缩放」反馈，解决 Flutter 下
 ///   InkWell 被不透明 Container 遮挡导致点击无视觉反馈的问题；
 /// - [HapticTap]：统一的轻触震动封装，对齐 PWA 的 `navigator.vibrate(8)`；
-/// - [CollapsibleChildren]：目录展开 / 收起的高度 + 淡入过渡（复刻 PWA `.ap-dir-collapse`）；
-/// - [TabSwitchTransition]：页签切换的淡入 + 微缩放过渡（不重建页面，保留滚动状态）。
+/// - [CollapsibleChildren]：目录展开 / 收起的高度 + 淡入过渡（复刻 PWA `.ap-dir-collapse`）。
 ///
 /// 协作对象：`anchor_app.dart`（页签与底部导航）、`knowledge_tab.dart`（目录树与树行）、
 /// `settings_sheet.dart`（设置行与按钮）。
@@ -240,68 +239,6 @@ class _CollapsibleChildrenState extends State<CollapsibleChildren>
               heightFactor: sizeT,
               child: Opacity(opacity: opacityT.toDouble(), child: child),
             ),
-          ),
-        );
-      },
-      child: widget.child,
-    );
-  }
-}
-
-/// 页签切换过渡：内容淡入 + 轻微放大（0.985 → 1.0）。
-///
-/// 不销毁子页面，配合 `IndexedStack` 使用可保留各页签滚动位置与输入状态；
-/// 仅在 [tabKey] 变化时重播一次过渡动画。
-class TabSwitchTransition extends StatefulWidget {
-  const TabSwitchTransition({
-    super.key,
-    required this.tabKey,
-    required this.child,
-    this.duration = const Duration(milliseconds: 220),
-  });
-
-  /// 当前页签标识，变化即触发过渡。
-  final Object tabKey;
-  final Widget child;
-  final Duration duration;
-
-  @override
-  State<TabSwitchTransition> createState() => _TabSwitchTransitionState();
-}
-
-class _TabSwitchTransitionState extends State<TabSwitchTransition>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: widget.duration,
-    value: 1.0,
-  );
-
-  @override
-  void didUpdateWidget(TabSwitchTransition oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.tabKey != oldWidget.tabKey) {
-      _controller.forward(from: 0.0);
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
-        final t = Curves.easeOutCubic.transform(_controller.value);
-        return Opacity(
-          opacity: 0.55 + 0.45 * t,
-          child: Transform.scale(
-            scale: 0.985 + 0.015 * t,
-            child: child,
           ),
         );
       },

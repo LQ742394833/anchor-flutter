@@ -2,6 +2,7 @@ import 'package:anchor_mobile/domain/types.dart';
 import 'package:anchor_mobile/l10n/strings.dart';
 import 'package:anchor_mobile/store/workbench_notifier.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
+import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
 import 'package:anchor_mobile/ui/widgets/anchor_markdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -68,6 +69,12 @@ class _NoteEditorSheetState extends ConsumerState<NoteEditorSheet> {
         children: [
           Row(
             children: [
+              AnchorSquareIconButton(
+                icon: LucideIcons.x,
+                tooltip: s.close,
+                onTap: () => Navigator.of(context).pop(),
+              ),
+              const SizedBox(width: 8),
               Text(
                 widget.initialNote == null ? s.newNote : s.editNote,
                 style: TextStyle(color: t.text1, fontSize: 17, fontWeight: FontWeight.w700),

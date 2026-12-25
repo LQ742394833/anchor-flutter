@@ -6,6 +6,7 @@ import 'package:anchor_mobile/l10n/strings.dart';
 import 'package:anchor_mobile/store/workbench_notifier.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/anchor_markdown.dart';
+import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -133,6 +134,18 @@ class _DocReaderPageState extends ConsumerState<DocReaderPage> {
     return Scaffold(
       backgroundColor: t.canvas,
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leadingWidth: 60,
+        leading: Padding(
+          padding: const EdgeInsets.only(left: 12),
+          child: Center(
+            child: AnchorSquareIconButton(
+              icon: LucideIcons.chevronLeft,
+              tooltip: s.t('返回', 'Back'),
+              onTap: () => Navigator.of(context).pop(),
+            ),
+          ),
+        ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

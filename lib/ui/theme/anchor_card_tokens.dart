@@ -94,20 +94,20 @@ class AnchorCardTokens extends ThemeExtension<AnchorCardTokens> {
         gradientBottom: bottom,
         midStop: 0.54,
         shadows: <BoxShadow>[
-          _shadow(ink, 0.26, 1, 1),
-          _shadow(ink, 0.30, 4, 10),
-          _shadow(ink, 0.42, 12, 22),
+          _shadow(ink, 0.18, 1, 1),
+          _shadow(ink, 0.22, 3, 7),
+          _shadow(ink, 0.30, 8, 16),
         ],
         shadowsPressed: <BoxShadow>[
-          _shadow(ink, 0.24, 1, 2),
-          _shadow(ink, 0.24, 2, 6),
-          _shadow(ink, 0.30, 6, 12),
+          _shadow(ink, 0.18, 1, 2),
+          _shadow(ink, 0.20, 2, 5),
+          _shadow(ink, 0.24, 4, 8),
         ],
         shadowsSmall: <BoxShadow>[
-          _shadow(ink, 0.22, 1, 1),
-          _shadow(ink, 0.26, 3, 8),
+          _shadow(ink, 0.16, 1, 1),
+          _shadow(ink, 0.20, 2, 6),
         ],
-        borderColor: const Color(0x24B0D4EB),
+        borderColor: const Color(0x1FB0D4EB),
         flat: false,
       );
     }
@@ -119,20 +119,20 @@ class AnchorCardTokens extends ThemeExtension<AnchorCardTokens> {
       gradientBottom: bottom,
       midStop: 0.62,
       shadows: <BoxShadow>[
-        _shadow(ink, 0.05, 1, 1),
-        _shadow(ink, 0.09, 4, 10),
-        _shadow(ink, 0.16, 12, 22),
+        _shadow(ink, 0.04, 1, 1),
+        _shadow(ink, 0.06, 3, 7),
+        _shadow(ink, 0.10, 8, 16),
       ],
       shadowsPressed: <BoxShadow>[
-        _shadow(ink, 0.06, 1, 2),
-        _shadow(ink, 0.08, 2, 6),
-        _shadow(ink, 0.12, 6, 12),
+        _shadow(ink, 0.05, 1, 2),
+        _shadow(ink, 0.06, 2, 5),
+        _shadow(ink, 0.08, 4, 8),
       ],
       shadowsSmall: <BoxShadow>[
-        _shadow(ink, 0.05, 1, 1),
-        _shadow(ink, 0.10, 3, 8),
+        _shadow(ink, 0.04, 1, 1),
+        _shadow(ink, 0.07, 2, 6),
       ],
-      borderColor: const Color(0x1A0F232B),
+      borderColor: const Color(0x140F232B),
       flat: false,
     );
   }

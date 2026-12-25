@@ -2,6 +2,7 @@ import 'package:anchor_mobile/domain/docs.dart';
 import 'package:anchor_mobile/l10n/strings.dart';
 import 'package:anchor_mobile/store/workbench_notifier.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
+import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -42,9 +43,15 @@ class _MoveToSheetState extends ConsumerState<MoveToSheet> {
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 16, 10),
+            padding: const EdgeInsets.fromLTRB(12, 4, 16, 10),
             child: Row(
               children: [
+                AnchorSquareIconButton(
+                  icon: LucideIcons.x,
+                  tooltip: s.close,
+                  onTap: () => Navigator.of(context).pop(),
+                ),
+                const SizedBox(width: 8),
                 Icon(LucideIcons.folderInput, size: 19, color: t.accent),
                 const SizedBox(width: 8),
                 Expanded(

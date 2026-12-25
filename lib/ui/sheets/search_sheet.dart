@@ -6,6 +6,7 @@ import 'package:anchor_mobile/ui/sheets/doc_reader_sheet.dart';
 import 'package:anchor_mobile/ui/sheets/note_editor_sheet.dart';
 import 'package:anchor_mobile/ui/sheets/task_editor_sheet.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
+import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -53,8 +54,11 @@ class _SearchSheetState extends ConsumerState<SearchSheet> {
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-            child: TextField(
+            padding: const EdgeInsets.fromLTRB(16, 4, 12, 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
               controller: _ctrl,
               autofocus: true,
               textInputAction: TextInputAction.search,
@@ -73,6 +77,15 @@ class _SearchSheetState extends ConsumerState<SearchSheet> {
                       )
                     : null,
               ),
+            ),
+                ),
+                const SizedBox(width: 8),
+                AnchorSquareIconButton(
+                  icon: LucideIcons.x,
+                  tooltip: s.close,
+                  onTap: () => Navigator.of(context).pop(),
+                ),
+              ],
             ),
           ),
 

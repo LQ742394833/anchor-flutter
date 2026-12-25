@@ -3,6 +3,7 @@ import 'package:anchor_mobile/domain/types.dart';
 import 'package:anchor_mobile/l10n/strings.dart';
 import 'package:anchor_mobile/store/workbench_notifier.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
+import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -159,6 +160,12 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
         children: [
           Row(
             children: [
+              AnchorSquareIconButton(
+                icon: LucideIcons.x,
+                tooltip: s.close,
+                onTap: () => Navigator.of(context).pop(),
+              ),
+              const SizedBox(width: 8),
               Text(
                 widget.initialTask == null ? s.newTask : s.editTask,
                 style: TextStyle(color: t.text1, fontSize: 17, fontWeight: FontWeight.w700),

@@ -49,6 +49,19 @@ const Map<String, String> kChangelogTypeLabel = <String, String>{
 /// 更新日志（按版本倒序，首项为当前版本）。
 const List<ChangelogEntry> kChangelog = <ChangelogEntry>[
   ChangelogEntry(
+    version: '1.9.1',
+    date: '2026-12-25',
+    title: '设置全屏化 + 页签切换顺滑 + 卡片投影减淡 + 知识库行回归',
+    items: <ChangelogItem>[
+      ChangelogItem(type: 'feat', text: '设置改为全屏页面（跳转新页面，顶部为方形圆角返回/关闭按钮），去掉可视滚动条，二级页与同步/回收站弹层交互保持不变'),
+      ChangelogItem(type: 'feat', text: '所有关闭 / 返回按钮统一为立体方形圆角图标按钮，与卡片同一套渐变 + 描边 + 小投影，按压收紧'),
+      ChangelogItem(type: 'opt', text: '修复底部菜单切换卡顿：切页签不再触发主题与全部页签重建、去掉整页淡入缩放动画，仅保留底部滑块过渡'),
+      ChangelogItem(type: 'opt', text: '全局卡片立体投影整体调淡，层次保留但阴影对比不再过重'),
+      ChangelogItem(type: 'opt', text: '知识库恢复为单张分组卡片内平铺行（置顶区 / 目录树），不再逐行独立卡片'),
+      ChangelogItem(type: 'opt', text: '与 PWA 移动端版本号统一为 1.9.1'),
+    ],
+  ),
+  ChangelogEntry(
     version: '1.9.0',
     date: '2026-12-25',
     title: '立体卡片 + 设置与关于页重构 + 知识星球横屏',

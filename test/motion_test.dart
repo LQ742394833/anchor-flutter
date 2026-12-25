@@ -80,25 +80,4 @@ void main() {
       expect(align.heightFactor, 0.0);
     });
   });
-
-  group('TabSwitchTransition 切换过渡', () {
-    testWidgets('tabKey 变化后透明度恢复到 1', (tester) async {
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: TabSwitchTransition(tabKey: 0, child: Text('page')),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: TabSwitchTransition(tabKey: 1, child: Text('page')),
-        ),
-      );
-      await tester.pumpAndSettle();
-      final opacity = tester.widget<Opacity>(
-        find.descendant(of: find.byType(TabSwitchTransition), matching: find.byType(Opacity)).first,
-      );
-      expect(opacity.opacity, 1.0);
-    });
-  });
 }
