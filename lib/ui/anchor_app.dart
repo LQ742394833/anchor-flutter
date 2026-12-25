@@ -18,6 +18,7 @@ import 'package:anchor_mobile/ui/tabs/tasks_tab.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
 import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
+import 'package:anchor_mobile/ui/widgets/motion.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -39,6 +40,8 @@ class _AnchorAppState extends ConsumerState<AnchorApp> {
   @override
   Widget build(BuildContext context) {
     final prefs = ref.watch(workbenchProvider.select((s) => s.uiPrefs));
+    // 把「触感反馈」开关同步到全局 HapticTap，各调用点无需各自判断
+    HapticTap.setEnabled(prefs.hapticsEnabled);
 
     return MaterialApp(
       title: 'Anchor',
@@ -314,15 +317,18 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
 
           Padding(
             padding: EdgeInsets.only(top: topBarHeight),
-            child: IndexedStack(
-              index: activeTab.index,
-              children: const [
-                TasksTab(),
-                ScheduleTab(),
-                KnowledgeTab(),
-                NotesTab(),
-                ReviewTab(),
-              ],
+            child: TabSwitchTransition(
+              tabKey: activeTab,
+              child: IndexedStack(
+                index: activeTab.index,
+                children: const [
+                  TasksTab(),
+                  ScheduleTab(),
+                  KnowledgeTab(),
+                  NotesTab(),
+                  ReviewTab(),
+                ],
+              ),
             ),
           ),
 
@@ -337,55 +343,69 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
               child: SizedBox(
                 height: 54,
-                child: Row(
-                  children: tabMetas.map((m) {
-                    final selected = m.tab == activeTab;
-                    return Expanded(
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(22),
-                        onTap: () => notifier.updateUiPrefs(
-                          (p) => p.copyWith(activeTab: m.tab),
-                        ),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    final tabWidth = box.maxWidth / tabMetas.length;
+                    return Stack(
+                      children: [
+                        // 滑动指示器：对齐 PWA 的 420ms 弹性曲线滑块，而不是各页签各自高亮
+                        AnimatedPositioned(
+                          duration: const Duration(milliseconds: 320),
                           curve: Curves.easeOutCubic,
-                          decoration: selected
-                              ? BoxDecoration(
-                                  color: t.accentSoft.withValues(alpha: isDark ? 0.32 : 0.22),
-                                  borderRadius: BorderRadius.circular(22),
-                                  border: Border.all(
-                                    color: isDark
-                                        ? Colors.white.withValues(alpha: 0.16)
-                                        : t.accent.withValues(alpha: 0.28),
-                                    width: 0.8,
-                                  ),
-                                )
-                              : null,
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                m.icon,
-                                size: 19,
-                                color: selected ? t.accent : t.text3,
+                          left: tabWidth * activeTab.index,
+                          top: 0,
+                          bottom: 0,
+                          width: tabWidth,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: t.accentSoft.withValues(alpha: isDark ? 0.32 : 0.22),
+                              borderRadius: BorderRadius.circular(22),
+                              border: Border.all(
+                                color: isDark
+                                    ? Colors.white.withValues(alpha: 0.16)
+                                    : t.accent.withValues(alpha: 0.28),
+                                width: 0.8,
                               ),
-                              const SizedBox(height: 2),
-                              Text(
-                                m.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: selected ? t.accent : t.text3,
-                                  fontSize: 10.5,
-                                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
                         ),
-                      ),
+                        Row(
+                          children: tabMetas.map((m) {
+                            final selected = m.tab == activeTab;
+                            return Expanded(
+                              child: PressableScale(
+                                pressedScale: 0.90,
+                                onTap: () => notifier.updateUiPrefs(
+                                  (p) => p.copyWith(activeTab: m.tab),
+                                ),
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      m.icon,
+                                      size: 19,
+                                      color: selected ? t.accent : t.text3,
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      m.label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: selected ? t.accent : t.text3,
+                                        fontSize: 10.5,
+                                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ],
                     );
-                  }).toList(),
+                  },
                 ),
               ),
             ),

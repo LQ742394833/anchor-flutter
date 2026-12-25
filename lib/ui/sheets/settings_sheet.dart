@@ -9,6 +9,7 @@ import 'package:anchor_mobile/ui/sheets/sync_sheet.dart';
 import 'package:anchor_mobile/ui/sheets/trash_sheet.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
+import 'package:anchor_mobile/ui/widgets/motion.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -175,6 +176,19 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           title: s.t('本地待办提醒', 'Local Reminders'),
           value: prefs.remindersEnabled ? s.t('已开启', 'On') : s.t('已关闭', 'Off'),
           onTap: () => notifier.toggleReminders(!prefs.remindersEnabled),
+        ),
+        _NavRow(
+          icon: LucideIcons.vibrate,
+          title: s.t('触感反馈', 'Haptic Feedback'),
+          value: prefs.hapticsEnabled ? s.t('已开启', 'On') : s.t('已关闭', 'Off'),
+          onTap: () {
+            final next = !prefs.hapticsEnabled;
+            // 关闭前先给一次反馈，让用户感知到「刚才那一下就是将要关掉的效果」；
+            // 开启时由 HapticTap 内部读最新开关状态，直接触发即可
+            if (next) HapticTap.tap();
+            HapticTap.setEnabled(next);
+            notifier.updateUiPrefs((p) => p.copyWith(hapticsEnabled: next));
+          },
         ),
       ]),
       const SizedBox(height: 18),
@@ -701,22 +715,25 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
               Row(
                 children: [
                   Expanded(
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: t.accent,
-                        foregroundColor: t.accentInk,
-                        padding: const EdgeInsets.symmetric(vertical: 11),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                    child: ScaleOnPress(
+                      enabled: !_checkingUpdate,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: t.accent,
+                          foregroundColor: t.accentInk,
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                        ),
+                        onPressed: _checkingUpdate ? null : () => _onCheckUpdate(s),
+                        icon: _checkingUpdate
+                            ? SizedBox(
+                                width: 15,
+                                height: 15,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: t.accentInk),
+                              )
+                            : const Icon(LucideIcons.refreshCw, size: 15),
+                        label: Text(s.t('检查在线更新', 'Check for Updates')),
                       ),
-                      onPressed: _checkingUpdate ? null : () => _onCheckUpdate(s),
-                      icon: _checkingUpdate
-                          ? SizedBox(
-                              width: 15,
-                              height: 15,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: t.accentInk),
-                            )
-                          : const Icon(LucideIcons.refreshCw, size: 15),
-                      label: Text(s.t('检查在线更新', 'Check for Updates')),
                     ),
                   ),
                 ],
@@ -753,15 +770,17 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                     style: TextStyle(color: t.text3, fontSize: 12),
                   ),
                 ] else
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: t.accent,
-                      side: BorderSide(color: t.accent),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                  ScaleOnPress(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: t.accent,
+                        side: BorderSide(color: t.accent),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                      ),
+                      onPressed: () => _onDownloadAndInstall(s),
+                      icon: const Icon(LucideIcons.download, size: 15),
+                      label: Text(s.t('下载并覆盖安装 v${_latestUpdate!.latestVersion}', 'Download & Install v${_latestUpdate!.latestVersion}')),
                     ),
-                    onPressed: () => _onDownloadAndInstall(s),
-                    icon: const Icon(LucideIcons.download, size: 15),
-                    label: Text(s.t('下载并覆盖安装 v${_latestUpdate!.latestVersion}', 'Download & Install v${_latestUpdate!.latestVersion}')),
                   ),
               ],
             ],
@@ -789,7 +808,10 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                 '• 全局搜索、回收站、JSON 备份恢复、30 天本地提醒\n'
                 '• 知识星球关系图谱：文档引用自动成图，支持单指平移、双指缩放与搜索飞跃定位\n'
                 '• 支持 .bmp / .avif 图片附件，原生解码不支持的格式自动降级为优雅卡片\n'
-                '• iOS 全套品牌应用图标 + 关于页品牌图展示',
+                '• iOS 全套品牌应用图标 + 关于页品牌图展示\n'
+                '• 交互动效：知识库文件夹展开/收起过渡、按钮按压回弹、页签切换淡入、底部导航滑动指示器\n'
+                '• 点击震动反馈：设置中可开关（部分机型需系统开启「触感反馈」）\n'
+                '• 在线更新改用国内镜像自动择优 + 候选并发探测，修复超时卡死与失效镜像问题',
                 style: TextStyle(color: t.text2, fontSize: 13, height: 1.65),
               ),
             ],
@@ -857,8 +879,11 @@ class _NavRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return InkWell(
+    // 用 PressableScale 替代 InkWell：整行被不透明 Container 覆盖时 InkWell 的水波纹不可见，
+    // 缩放缓动 + 轻触震动才有明确的按压反馈
+    return PressableScale(
       onTap: onTap,
+      pressedScale: 0.98,
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 12),
         decoration: divider

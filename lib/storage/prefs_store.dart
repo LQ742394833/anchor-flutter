@@ -16,6 +16,7 @@ class UiPrefs {
     this.compactWeek = false,
     this.tasksViewMode = 'list', // 'list' | 'status' | 'project'
     this.remindersEnabled = false,
+    this.hapticsEnabled = true,
     this.recentSearches = const <String>[],
     this.ignoredUpdateVersion = '',
   });
@@ -29,6 +30,9 @@ class UiPrefs {
   final bool compactWeek;
   final String tasksViewMode;
   final bool remindersEnabled;
+
+  /// 点击震动反馈开关，默认开启（对齐 PWA 的 navigator.vibrate(8)）。
+  final bool hapticsEnabled;
   final List<String> recentSearches;
   final String ignoredUpdateVersion;
 
@@ -49,6 +53,7 @@ class UiPrefs {
     bool? compactWeek,
     String? tasksViewMode,
     bool? remindersEnabled,
+    bool? hapticsEnabled,
     List<String>? recentSearches,
     String? ignoredUpdateVersion,
   }) {
@@ -62,6 +67,7 @@ class UiPrefs {
       compactWeek: compactWeek ?? this.compactWeek,
       tasksViewMode: tasksViewMode ?? this.tasksViewMode,
       remindersEnabled: remindersEnabled ?? this.remindersEnabled,
+      hapticsEnabled: hapticsEnabled ?? this.hapticsEnabled,
       recentSearches: recentSearches ?? this.recentSearches,
       ignoredUpdateVersion: ignoredUpdateVersion ?? this.ignoredUpdateVersion,
     );
@@ -85,6 +91,7 @@ class PrefsStore {
   static const _kCompactWeek = 'anchor_ui_compact_week';
   static const _kTasksViewMode = 'anchor_ui_tasks_view_mode';
   static const _kRemindersEnabled = 'anchor_ui_reminders_enabled';
+  static const _kHapticsEnabled = 'anchor_ui_haptics_enabled';
   static const _kRecentSearches = 'anchor_ui_recent_searches';
   static const _kIgnoredUpdateVersion = 'anchor_ui_ignored_update_v1';
 
@@ -112,6 +119,7 @@ class PrefsStore {
       compactWeek: prefs.getBool(_kCompactWeek) ?? false,
       tasksViewMode: prefs.getString(_kTasksViewMode) ?? 'list',
       remindersEnabled: prefs.getBool(_kRemindersEnabled) ?? false,
+      hapticsEnabled: prefs.getBool(_kHapticsEnabled) ?? true,
       recentSearches: prefs.getStringList(_kRecentSearches) ?? const <String>[],
       ignoredUpdateVersion: prefs.getString(_kIgnoredUpdateVersion) ?? '',
     );
@@ -128,6 +136,7 @@ class PrefsStore {
     await prefs.setBool(_kCompactWeek, ui.compactWeek);
     await prefs.setString(_kTasksViewMode, ui.tasksViewMode);
     await prefs.setBool(_kRemindersEnabled, ui.remindersEnabled);
+    await prefs.setBool(_kHapticsEnabled, ui.hapticsEnabled);
     await prefs.setStringList(_kRecentSearches, ui.recentSearches.take(8).toList());
     await prefs.setString(_kIgnoredUpdateVersion, ui.ignoredUpdateVersion);
   }

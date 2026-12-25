@@ -9,6 +9,7 @@ import 'package:anchor_mobile/ui/sheets/task_editor_sheet.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
 import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
+import 'package:anchor_mobile/ui/widgets/motion.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -284,16 +285,19 @@ class _TasksTabState extends ConsumerState<TasksTab> {
         Positioned(
           right: 18,
           bottom: 94,
-          child: FloatingActionButton(
-            heroTag: 'fab_tasks',
-            onPressed: () => showAnchorSheet<void>(
-              context: context,
-              builder: (_) => TaskEditorSheet(
-                initialDue: _filter == _TaskFilter.today ? state.today : '',
-                initialProjectId: _projectId,
+          child: ScaleOnPress(
+            pressedScale: 0.90,
+            child: FloatingActionButton(
+              heroTag: 'fab_tasks',
+              onPressed: () => showAnchorSheet<void>(
+                context: context,
+                builder: (_) => TaskEditorSheet(
+                  initialDue: _filter == _TaskFilter.today ? state.today : '',
+                  initialProjectId: _projectId,
+                ),
               ),
+              child: const Icon(LucideIcons.plus, size: 22),
             ),
-            child: const Icon(LucideIcons.plus, size: 22),
           ),
         ),
       ],

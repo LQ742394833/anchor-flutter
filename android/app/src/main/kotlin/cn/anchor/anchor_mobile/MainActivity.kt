@@ -13,6 +13,11 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        // 显式开启视图层触感反馈：HapticFeedback.selectionClick() 需要 DecorView 的
+        // isHapticFeedbackEnabled 为 true 才会产生震动；部分 ROM 默认关闭该开关，
+        // 不主动设置会导致「点击震动」静默失效。
+        window.decorView.isHapticFeedbackEnabled = true
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 if (call.method == "installApk") {

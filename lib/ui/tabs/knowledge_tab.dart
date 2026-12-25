@@ -11,6 +11,7 @@ import 'package:anchor_mobile/ui/sheets/sync_sheet.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
 import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
+import 'package:anchor_mobile/ui/widgets/motion.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -454,10 +455,13 @@ class _KnowledgeTabState extends ConsumerState<KnowledgeTab> {
         Positioned(
           right: 18,
           bottom: 94,
-          child: FloatingActionButton(
-            heroTag: 'fab_kb',
-            onPressed: () => _createNewDoc(s),
-            child: const Icon(LucideIcons.filePlus, size: 20),
+          child: ScaleOnPress(
+            pressedScale: 0.90,
+            child: FloatingActionButton(
+              heroTag: 'fab_kb',
+              onPressed: () => _createNewDoc(s),
+              child: const Icon(LucideIcons.filePlus, size: 20),
+            ),
           ),
         ),
       ],
@@ -471,68 +475,90 @@ class _KnowledgeTabState extends ConsumerState<KnowledgeTab> {
     Map<String, int> folderCounts,
     AnchorStrings s,
   ) {
-    final out = <Widget>[];
-    for (final node in nodes) {
-      final entry = node.entry;
-      final isExpanded = _expanded.contains(entry.relPath);
-      final hasChildren = entry.isDir && node.children.isNotEmpty;
+    return nodes
+        .map((node) => _buildNode(node, depth, pinned, folderCounts, s))
+        .toList();
+  }
 
-      out.add(_DraggableTreeRow(
-        entry: entry,
-        name: entry.isDir ? entry.name : stripDocExtension(entry.name),
-        hasChildren: hasChildren,
-        isExpanded: isExpanded,
-        isPdf: isPdfDocPath(entry.relPath),
-        isHtml: isHtmlDocPath(entry.relPath),
-        isPinned: pinned.contains(entry.relPath),
-        isConflict: entry.relPath.contains('.conflict-'),
-        fileCount: entry.isDir ? (folderCounts[entry.relPath] ?? node.children.length) : null,
-        depth: depth,
-        onTap: () {
-          if (entry.isDir) {
-            if (hasChildren) {
-              setState(() {
-                if (isExpanded) {
-                  _expanded.remove(entry.relPath);
-                } else {
-                  _expanded.add(entry.relPath);
-                }
-              });
-            }
-          } else {
-            _openDoc(entry.relPath);
-          }
-        },
-        onMore: () => _showRowMenu(
-          relPath: entry.relPath,
-          isDir: entry.isDir,
-          isPinned: pinned.contains(entry.relPath),
-          s: s,
-        ),
-        onDrop: (src, zone) async {
-          final notifier = ref.read(workbenchProvider.notifier);
-          if (zone is DropZoneInside) {
-            if (!src.isDir) {
-              await notifier.moveDoc(src.relPath, zone.dirRelPath);
-              if (mounted && zone.dirRelPath.isNotEmpty) {
-                setState(() => _expanded.add(zone.dirRelPath));
+  /// 构建单个节点：目录行 + 可折叠子树（子行常驻构建，由 [CollapsibleChildren] 控制显隐，
+  /// 这样展开/收起才能有高度与淡入淡出过渡，而不是瞬间出现/消失）。
+  Widget _buildNode(
+    DocTreeNode node,
+    int depth,
+    List<String> pinned,
+    Map<String, int> folderCounts,
+    AnchorStrings s,
+  ) {
+    final entry = node.entry;
+    final isExpanded = _expanded.contains(entry.relPath);
+    final hasChildren = entry.isDir && node.children.isNotEmpty;
+
+    final row = _DraggableTreeRow(
+      entry: entry,
+      name: entry.isDir ? entry.name : stripDocExtension(entry.name),
+      hasChildren: hasChildren,
+      isExpanded: isExpanded,
+      isPdf: isPdfDocPath(entry.relPath),
+      isHtml: isHtmlDocPath(entry.relPath),
+      isPinned: pinned.contains(entry.relPath),
+      isConflict: entry.relPath.contains('.conflict-'),
+      fileCount: entry.isDir ? (folderCounts[entry.relPath] ?? node.children.length) : null,
+      depth: depth,
+      onTap: () {
+        if (entry.isDir) {
+          if (hasChildren) {
+            setState(() {
+              if (isExpanded) {
+                _expanded.remove(entry.relPath);
+              } else {
+                _expanded.add(entry.relPath);
               }
-            }
-          } else if (zone is DropZoneSibling) {
-            await notifier.reorderDocEntry(
-              srcRelPath: src.relPath,
-              targetRelPath: zone.targetRelPath,
-              placeAfter: zone.kind == 'after',
-            );
+            });
           }
-        },
-      ));
+        } else {
+          _openDoc(entry.relPath);
+        }
+      },
+      onMore: () => _showRowMenu(
+        relPath: entry.relPath,
+        isDir: entry.isDir,
+        isPinned: pinned.contains(entry.relPath),
+        s: s,
+      ),
+      onDrop: (src, zone) async {
+        final notifier = ref.read(workbenchProvider.notifier);
+        if (zone is DropZoneInside) {
+          if (!src.isDir) {
+            await notifier.moveDoc(src.relPath, zone.dirRelPath);
+            if (mounted && zone.dirRelPath.isNotEmpty) {
+              setState(() => _expanded.add(zone.dirRelPath));
+            }
+          }
+        } else if (zone is DropZoneSibling) {
+          await notifier.reorderDocEntry(
+            srcRelPath: src.relPath,
+            targetRelPath: zone.targetRelPath,
+            placeAfter: zone.kind == 'after',
+          );
+        }
+      },
+    );
 
-      if (entry.isDir && isExpanded && node.children.isNotEmpty) {
-        out.addAll(_buildNodes(node.children, depth + 1, pinned, folderCounts, s));
-      }
-    }
-    return out;
+    if (!hasChildren) return row;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        row,
+        CollapsibleChildren(
+          expanded: isExpanded,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: _buildNodes(node.children, depth + 1, pinned, folderCounts, s),
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -735,8 +761,9 @@ class _TreeRow extends StatelessWidget {
         ? t.accent.withValues(alpha: isExpanded ? 1.0 : 0.88)
         : (isPdf ? t.statusRed : (isHtml ? t.statusSky : t.text3));
 
-    return InkWell(
+    return PressableScale(
       onTap: onTap,
+      pressedScale: 0.985,
       child: Padding(
         padding: EdgeInsets.fromLTRB(leftPad, 9, 4, 9),
         child: Row(

@@ -6,6 +6,7 @@ import 'package:anchor_mobile/ui/sheets/note_editor_sheet.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
 import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
+import 'package:anchor_mobile/ui/widgets/motion.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -246,13 +247,16 @@ class _NotesTabState extends ConsumerState<NotesTab> {
         Positioned(
           right: 18,
           bottom: 94,
-          child: FloatingActionButton(
-            heroTag: 'fab_notes',
-            onPressed: () => showAnchorSheet<void>(
-              context: context,
-              builder: (_) => const NoteEditorSheet(),
+          child: ScaleOnPress(
+            pressedScale: 0.90,
+            child: FloatingActionButton(
+              heroTag: 'fab_notes',
+              onPressed: () => showAnchorSheet<void>(
+                context: context,
+                builder: (_) => const NoteEditorSheet(),
+              ),
+              child: const Icon(LucideIcons.plus, size: 22),
             ),
-            child: const Icon(LucideIcons.plus, size: 22),
           ),
         ),
       ],

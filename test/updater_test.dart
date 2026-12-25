@@ -41,10 +41,30 @@ void main() {
     test('buildApkDownloadCandidates prepends China mirrors for GitHub URLs', () {
       const gh = 'https://github.com/u/r/releases/download/v1.0.6/app.apk';
       final list = buildApkDownloadCandidates(gh);
-      expect(list.length, 3);
-      expect(list.first, 'https://ghfast.top/$gh');
+      expect(list.length, 4);
+      expect(list.first, 'https://gh-proxy.com/$gh');
       expect(list.last, gh);
+      // ghfast.top 已失效，不得再作为候选（否则会卡到接收超时）
+      expect(list.any((u) => u.contains('ghfast.top')), isFalse);
       expect(buildApkDownloadCandidates('https://gitee.com/u/r/a.apk'), ['https://gitee.com/u/r/a.apk']);
+    });
+
+    test('probeApkCandidates keeps only reachable candidates', () async {
+      final list = await probeApkCandidates(
+        <String>['https://dead.example/a.apk', 'https://ok.example/a.apk'],
+        (url) async => url.contains('ok.'),
+        timeout: const Duration(milliseconds: 200),
+      );
+      expect(list, ['https://ok.example/a.apk']);
+    });
+
+    test('probeApkCandidates returns empty when all candidates fail', () async {
+      final list = await probeApkCandidates(
+        <String>['https://a.example/a.apk', 'https://b.example/a.apk'],
+        (url) async => throw StateError('boom'),
+        timeout: const Duration(milliseconds: 200),
+      );
+      expect(list, isEmpty);
     });
   });
 }
