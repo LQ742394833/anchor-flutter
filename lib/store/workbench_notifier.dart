@@ -777,6 +777,94 @@ class WorkbenchNotifier extends Notifier<WorkbenchState> {
     return bytes;
   }
 
+  /// Reads all locally cached Markdown documents for instant initial Knowledge Planet rendering.
+  Future<Map<String, String>> loadAllCachedDocContents() async {
+    final contents = <String, String>{};
+    for (final entry in state.docsTree) {
+      if (entry.isDir) continue;
+      final norm = normalizeDocRelPath(entry.relPath);
+      if (!isMarkdownDocPath(norm)) continue;
+      final cached = await _storage.loadCachedDoc(norm);
+      if (cached != null) {
+        contents[norm] = cached.content;
+      }
+    }
+    return contents;
+  }
+
+  /// Scans all Markdown documents in `docsTree`, fetching uncached files from the
+  /// configured Git remote with 4-way concurrency into local cache, and returns
+  /// the complete map of normalized path -> Markdown content.
+  Future<Map<String, String>> indexAllDocsForGraph({
+    void Function(int done, int total)? onProgress,
+  }) async {
+    final mdPaths = <String>[];
+    for (final entry in state.docsTree) {
+      if (entry.isDir) continue;
+      final norm = normalizeDocRelPath(entry.relPath);
+      if (isMarkdownDocPath(norm)) {
+        mdPaths.add(norm);
+      }
+    }
+
+    final total = mdPaths.length;
+    final contents = <String, String>{};
+    final uncached = <String>[];
+    var done = 0;
+
+    for (final norm in mdPaths) {
+      final cached = await _storage.loadCachedDoc(norm);
+      if (cached != null) {
+        contents[norm] = cached.content;
+        done++;
+      } else {
+        uncached.add(norm);
+      }
+    }
+    onProgress?.call(done, total);
+
+    if (uncached.isEmpty || !state.syncConfig.isConfigured) {
+      return contents;
+    }
+
+    final client = createRemoteClient(state.syncConfig);
+    final branch = state.syncConfig.branch.trim().isEmpty
+        ? 'main'
+        : state.syncConfig.branch.trim();
+    const maxConcurrency = 4;
+    var cursor = 0;
+
+    Future<void> worker() async {
+      while (true) {
+        final idx = cursor++;
+        if (idx >= uncached.length) break;
+        final norm = uncached[idx];
+        try {
+          final remote = await client.getFileContent('docs/$norm', branch);
+          final doc = CachedDoc(
+            relPath: norm,
+            content: remote.text,
+            updatedAt: DateTime.now().millisecondsSinceEpoch,
+            sha: remote.sha,
+            baseSha: remote.sha,
+            dirty: false,
+          );
+          await _storage.saveCachedDoc(doc);
+          contents[norm] = doc.content;
+        } catch (_) {
+          // Skip individual network/missing file errors without aborting the scan.
+        } finally {
+          done++;
+          onProgress?.call(done, total);
+        }
+      }
+    }
+
+    final workerCount = uncached.length < maxConcurrency ? uncached.length : maxConcurrency;
+    await Future.wait(List<Future<void>>.generate(workerCount, (_) => worker()));
+    return contents;
+  }
+
   Future<void> saveDocContent(String relPath, String content) async {
     final norm = normalizeDocRelPath(relPath);
     if (!isMarkdownDocPath(norm)) return;

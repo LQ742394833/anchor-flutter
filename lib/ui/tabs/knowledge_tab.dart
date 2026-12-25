@@ -5,6 +5,7 @@ import 'package:anchor_mobile/domain/types.dart';
 import 'package:anchor_mobile/l10n/strings.dart';
 import 'package:anchor_mobile/store/workbench_notifier.dart';
 import 'package:anchor_mobile/ui/sheets/doc_reader_sheet.dart';
+import 'package:anchor_mobile/ui/sheets/knowledge_planet_page.dart';
 import 'package:anchor_mobile/ui/sheets/move_to_sheet.dart';
 import 'package:anchor_mobile/ui/sheets/sync_sheet.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
@@ -329,6 +330,17 @@ class _KnowledgeTabState extends ConsumerState<KnowledgeTab> {
                       ),
                     ),
                   ],
+                  IconButton(
+                    tooltip: s.t('知识星球', 'Knowledge Planet'),
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const KnowledgePlanetPage(),
+                        ),
+                      );
+                    },
+                    icon: Icon(LucideIcons.orbit, size: 18, color: t.accent),
+                  ),
                   IconButton(
                     tooltip: s.t('新建目录', 'New Folder'),
                     onPressed: () => _createNewFolder(s),
