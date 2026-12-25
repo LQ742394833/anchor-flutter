@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:anchor_mobile/domain/date.dart';
 import 'package:anchor_mobile/domain/lunar.dart';
 import 'package:anchor_mobile/domain/types.dart';
@@ -22,8 +24,16 @@ class TasksTab extends ConsumerStatefulWidget {
 class _TasksTabState extends ConsumerState<TasksTab> {
   _TaskFilter _filter = _TaskFilter.today;
   String _projectId = '';
+  final TextEditingController _searchCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
   List<Task> _filterTasks(List<Task> all, _TaskFilter f, String today) {
+    final q = _searchCtrl.text.trim().toLowerCase();
     final active = all.where((t) => t.isActive);
     final wStart = weekStart(today);
     final wEnd = shiftDate(wStart, 6);
@@ -31,6 +41,11 @@ class _TasksTabState extends ConsumerState<TasksTab> {
 
     final list = active.where((t) {
       if (_projectId.isNotEmpty && t.projectId != _projectId) return false;
+      if (q.isNotEmpty &&
+          !t.title.toLowerCase().contains(q) &&
+          !t.note.toLowerCase().contains(q)) {
+        return false;
+      }
       return switch (f) {
         _TaskFilter.today => !t.done && t.due == today,
         _TaskFilter.overdue => !t.done && t.due.isNotEmpty && t.due.compareTo(today) < 0,
@@ -43,6 +58,11 @@ class _TasksTabState extends ConsumerState<TasksTab> {
     }).toList();
 
     list.sort((a, b) {
+      if (f == _TaskFilter.done) {
+        final da = a.doneAt ?? a.updatedAt;
+        final db = b.doneAt ?? b.updatedAt;
+        return db.compareTo(da);
+      }
       if (a.done != b.done) return a.done ? 1 : -1;
       final pc = a.prio.compareTo(b.prio);
       if (pc != 0) return pc;
@@ -60,7 +80,7 @@ class _TasksTabState extends ConsumerState<TasksTab> {
     final notifier = ref.read(workbenchProvider.notifier);
     final t = context.tokens;
     final wStart = weekStart(today);
-    final weekend = shiftDate(wStart, 5); // Saturday
+    final weekend = shiftDate(wStart, 5);
     final nextMon = shiftDate(wStart, 7);
 
     await showAnchorSheet<void>(
@@ -143,72 +163,114 @@ class _TasksTabState extends ConsumerState<TasksTab> {
     final todayAll = activeTasks.where((e) => e.due == state.today).toList();
     final todayDone = todayAll.where((e) => e.done).length;
     final lunar = getLunarDate(state.today);
+    final parsedToday = parseLocalDate(state.today);
+    final dayNum = parsedToday?.day.toString() ?? state.today.substring(8);
+    final monthStr = state.uiPrefs.lang == 'zh'
+        ? (lunar?.month ?? '${parsedToday?.month ?? ''}月')
+        : '${parsedToday?.month ?? ''}';
 
     return Stack(
       children: [
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Today Compass + 3-way view mode switcher
+            // Today Compass Hero (24-tick radial ring + big day + progress track — matches PWA!)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
               child: Row(
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${state.today} · ${weekdayLabel(state.today, lang: state.uiPrefs.lang)}${state.uiPrefs.lang == 'zh' && lunar != null ? ' · ${lunar.fullLabel}' : ''}',
-                          style: TextStyle(color: t.text2, fontSize: 12.5, fontWeight: FontWeight.w600),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        Text(
-                          s.t('今日完成 $todayDone / ${todayAll.length}', 'Today $todayDone / ${todayAll.length} done'),
-                          style: TextStyle(color: t.text3, fontSize: 11.5),
-                        ),
-                      ],
-                    ),
+                  _TodayCompassDial(
+                    done: todayDone,
+                    total: todayAll.length,
+                    accent: t.accent,
+                    track: t.text4.withValues(alpha: 0.35),
+                    textColor: t.text1,
                   ),
-                  Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
-                      color: t.bgCardSolid,
-                      borderRadius: BorderRadius.circular(11),
-                      border: Border.all(color: t.hairline),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ('list', s.t('列表', 'List')),
-                        ('status', s.t('状态', 'Status')),
-                        ('project', s.t('项目', 'Project')),
-                      ].map((m) {
-                        final sel = viewMode == m.$1;
-                        return InkWell(
-                          borderRadius: BorderRadius.circular(8),
-                          onTap: () => notifier.updateUiPrefs((p) => p.copyWith(tasksViewMode: m.$1)),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: sel ? t.accentSoft : Colors.transparent,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              m.$2,
-                              style: TextStyle(
-                                color: sel ? t.accent : t.text3,
-                                fontSize: 11.5,
-                                fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
+                  const SizedBox(width: 14),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        dayNum,
+                        style: TextStyle(
+                          color: t.text1,
+                          fontSize: 28,
+                          fontWeight: FontWeight.w800,
+                          height: 1.05,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${weekdayLabel(state.today, lang: state.uiPrefs.lang)} · $monthStr',
+                        style: TextStyle(color: t.text3, fontSize: 12),
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Text(s.filterToday, style: TextStyle(color: t.text3, fontSize: 11.5)),
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            width: 72,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(3),
+                              child: LinearProgressIndicator(
+                                value: todayAll.isEmpty ? 0.0 : todayDone / todayAll.length,
+                                minHeight: 4,
+                                backgroundColor: t.bgSubtle,
+                                valueColor: AlwaysStoppedAnimation<Color>(t.accent),
                               ),
                             ),
                           ),
-                        );
-                      }).toList(),
-                    ),
+                        ],
+                      ),
+                    ],
                   ),
                 ],
+              ),
+            ),
+
+            // Full-width 3-segment glass switcher (列表 / 状态看板 / 项目看板)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: t.bgCardSolid,
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(color: t.hairlineSoft),
+                ),
+                child: Row(
+                  children: [
+                    ('list', s.t('列表', 'List')),
+                    ('status', s.t('状态看板', 'Status')),
+                    ('project', s.t('项目看板', 'Projects')),
+                  ].map((m) {
+                    final sel = viewMode == m.$1;
+                    return Expanded(
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () => notifier.updateUiPrefs((p) => p.copyWith(tasksViewMode: m.$1)),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          decoration: BoxDecoration(
+                            color: sel ? t.bgMuted : Colors.transparent,
+                            borderRadius: BorderRadius.circular(10),
+                            border: sel ? Border.all(color: t.hairline) : null,
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            m.$2,
+                            style: TextStyle(
+                              color: sel ? t.text1 : t.text3,
+                              fontSize: 13,
+                              fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
               ),
             ),
 
@@ -291,29 +353,53 @@ class _TasksTabState extends ConsumerState<TasksTab> {
 
     return Column(
       children: [
+        // Inline task filter input ("筛选待办..." — matches PWA!)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: TextField(
+            controller: _searchCtrl,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              hintText: s.t('筛选待办…', 'Filter tasks…'),
+              prefixIcon: Icon(LucideIcons.search, size: 17, color: t.text3),
+              isDense: true,
+              suffixIcon: _searchCtrl.text.isNotEmpty
+                  ? IconButton(
+                      icon: Icon(LucideIcons.x, size: 16, color: t.text3),
+                      onPressed: () {
+                        _searchCtrl.clear();
+                        setState(() {});
+                      },
+                    )
+                  : null,
+            ),
+          ),
+        ),
+
+        // Compact solid-accent active filter pills (matches PWA!)
         SizedBox(
-          height: 44,
+          height: 36,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
             itemCount: filterSpecs.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            separatorBuilder: (_, _) => const SizedBox(width: 7),
             itemBuilder: (_, i) {
               final spec = filterSpecs[i];
               final count = _filterTasks(allTasks, spec.$1, today).length;
               final sel = _filter == spec.$1;
               final isAlert = spec.$1 == _TaskFilter.overdue && count > 0;
               return InkWell(
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: BorderRadius.circular(18),
                 onTap: () => setState(() => _filter = spec.$1),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  padding: const EdgeInsets.symmetric(horizontal: 11),
                   decoration: BoxDecoration(
-                    color: sel ? t.accentSoft : t.bgCardSolid,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: sel ? t.accent : (isAlert ? t.statusRed.withValues(alpha: 0.5) : t.hairline),
-                    ),
+                    color: sel ? t.accent : t.bgSubtle,
+                    borderRadius: BorderRadius.circular(18),
+                    border: isAlert && !sel
+                        ? Border.all(color: t.statusRed.withValues(alpha: 0.5))
+                        : null,
                   ),
                   alignment: Alignment.center,
                   child: Row(
@@ -322,16 +408,18 @@ class _TasksTabState extends ConsumerState<TasksTab> {
                       Text(
                         spec.$2,
                         style: TextStyle(
-                          color: sel ? t.accent : (isAlert ? t.statusRed : t.text2),
-                          fontSize: 13,
+                          color: sel ? t.accentInk : (isAlert ? t.statusRed : t.text2),
+                          fontSize: 12.5,
                           fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
                         ),
                       ),
-                      const SizedBox(width: 5),
+                      const SizedBox(width: 4),
                       Text(
                         '$count',
                         style: TextStyle(
-                          color: sel ? t.accent : (isAlert ? t.statusRed : t.text3),
+                          color: sel
+                              ? t.accentInk.withValues(alpha: 0.85)
+                              : (isAlert ? t.statusRed : t.text3),
                           fontSize: 11.5,
                           fontWeight: FontWeight.w700,
                         ),
@@ -346,10 +434,10 @@ class _TasksTabState extends ConsumerState<TasksTab> {
 
         if (activeProjects.isNotEmpty)
           SizedBox(
-            height: 36,
+            height: 34,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
               itemCount: activeProjects.length + 1,
               separatorBuilder: (_, _) => const SizedBox(width: 6),
               itemBuilder: (_, i) {
@@ -439,7 +527,7 @@ class _TasksTabState extends ConsumerState<TasksTab> {
     final t = context.tokens;
     return ListView.separated(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 104),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 104),
       itemCount: kTaskStatusOrder.length,
       separatorBuilder: (_, _) => const SizedBox(width: 12),
       itemBuilder: (_, colIdx) {
@@ -453,7 +541,7 @@ class _TasksTabState extends ConsumerState<TasksTab> {
           decoration: BoxDecoration(
             color: t.bgCardSolid,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: t.hairline),
+            border: Border.all(color: t.hairlineSoft),
           ),
           child: Column(
             children: [
@@ -549,7 +637,7 @@ class _TasksTabState extends ConsumerState<TasksTab> {
 
     return ListView.separated(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 104),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 104),
       itemCount: activeProjects.length,
       separatorBuilder: (_, _) => const SizedBox(width: 12),
       itemBuilder: (_, idx) {
@@ -564,7 +652,7 @@ class _TasksTabState extends ConsumerState<TasksTab> {
           decoration: BoxDecoration(
             color: t.bgCardSolid,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: t.hairline),
+            border: Border.all(color: t.hairlineSoft),
           ),
           child: Column(
             children: [
@@ -686,6 +774,80 @@ class _TasksTabState extends ConsumerState<TasksTab> {
   }
 }
 
+/// 24-tick radial compass dial matching `anchor-pwa` TodayGauge.
+class _TodayCompassDial extends StatelessWidget {
+  const _TodayCompassDial({
+    required this.done,
+    required this.total,
+    required this.accent,
+    required this.track,
+    required this.textColor,
+  });
+
+  final int done;
+  final int total;
+  final Color accent;
+  final Color track;
+  final Color textColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final ratio = total == 0 ? 0.0 : (done / total).clamp(0.0, 1.0);
+    return SizedBox(
+      width: 52,
+      height: 52,
+      child: CustomPaint(
+        painter: _CompassTickPainter(ratio: ratio, accent: accent, track: track),
+        child: Center(
+          child: Text(
+            '$done/$total',
+            style: TextStyle(color: textColor, fontSize: 11, fontWeight: FontWeight.w700),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CompassTickPainter extends CustomPainter {
+  _CompassTickPainter({required this.ratio, required this.accent, required this.track});
+
+  final double ratio;
+  final Color accent;
+  final Color track;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const ticks = 24;
+    final lit = (ticks * ratio).round();
+    final center = Offset(size.width / 2, size.height / 2);
+    final outerR = size.width / 2 - 1;
+    final innerR = outerR - 6;
+
+    for (var i = 0; i < ticks; i++) {
+      final angle = -math.pi / 2 + (i * 2 * math.pi / ticks);
+      final isMajor = i % 6 == 0;
+      final paint = Paint()
+        ..color = i < lit ? accent : track
+        ..strokeWidth = isMajor ? 1.8 : 1.1
+        ..strokeCap = StrokeCap.round;
+      final p1 = Offset(
+        center.dx + (innerR - (isMajor ? 1.5 : 0)) * math.cos(angle),
+        center.dy + (innerR - (isMajor ? 1.5 : 0)) * math.sin(angle),
+      );
+      final p2 = Offset(
+        center.dx + outerR * math.cos(angle),
+        center.dy + outerR * math.sin(angle),
+      );
+      canvas.drawLine(p1, p2, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _CompassTickPainter old) =>
+      old.ratio != ratio || old.accent != accent || old.track != track;
+}
+
 class _ProjectPill extends StatelessWidget {
   const _ProjectPill({
     required this.label,
@@ -754,6 +916,14 @@ class _TaskRowCard extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onLongPress;
 
+  String _formatShortDue(String due, String? startTime) {
+    final shortDate = due.length >= 10 ? due.substring(5) : due;
+    if (startTime != null && startTime.isNotEmpty) {
+      return '$shortDate $startTime';
+    }
+    return shortDate;
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
@@ -769,7 +939,7 @@ class _TaskRowCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: t.bgCardSolid,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: t.hairline),
+          border: Border.all(color: t.hairlineSoft),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -800,14 +970,40 @@ class _TaskRowCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    task.title,
-                    style: TextStyle(
-                      color: task.done ? t.text3 : t.text1,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                      decoration: task.done ? TextDecoration.lineThrough : null,
-                    ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          task.title,
+                          style: TextStyle(
+                            color: task.done ? t.text3 : t.text1,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
+                            height: 1.45,
+                            decoration: task.done ? TextDecoration.lineThrough : null,
+                          ),
+                        ),
+                      ),
+                      if (task.rolls > 0) ...[
+                        const SizedBox(width: 6),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(LucideIcons.rotateCw, size: 11, color: t.statusOrange),
+                            const SizedBox(width: 2),
+                            Text(
+                              '${task.rolls}',
+                              style: TextStyle(
+                                color: t.statusOrange,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
                   ),
                   const SizedBox(height: 6),
                   Wrap(
@@ -827,7 +1023,10 @@ class _TaskRowCard extends StatelessWidget {
                         ),
                       if (task.due.isNotEmpty)
                         _MetaBadge(
-                          text: task.due == today ? strings.today : task.due,
+                          icon: LucideIcons.calendar,
+                          text: task.due == today
+                              ? strings.today
+                              : _formatShortDue(task.due, task.startTime),
                           fg: isOverdue ? t.statusRed : t.text2,
                           bg: isOverdue ? t.statusRedSoft : t.bgSubtle,
                         ),
@@ -850,18 +1049,28 @@ class _TaskRowCard extends StatelessWidget {
 }
 
 class _MetaBadge extends StatelessWidget {
-  const _MetaBadge({required this.text, required this.fg, required this.bg});
+  const _MetaBadge({required this.text, required this.fg, required this.bg, this.icon});
 
   final String text;
   final Color fg;
   final Color bg;
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(6)),
-      child: Text(text, style: TextStyle(color: fg, fontSize: 11, fontWeight: FontWeight.w600)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 10.5, color: fg),
+            const SizedBox(width: 4),
+          ],
+          Text(text, style: TextStyle(color: fg, fontSize: 11, fontWeight: FontWeight.w600)),
+        ],
+      ),
     );
   }
 }
