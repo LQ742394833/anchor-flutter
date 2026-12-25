@@ -1061,6 +1061,74 @@ class WorkbenchNotifier extends Notifier<WorkbenchState> {
     showToast(_s.t('已移动到：$newNorm', 'Moved to: $newNorm'));
   }
 
+  /// Reorders [srcRelPath] before or after [targetRelPath] in `meta.docOrder`,
+  /// moving [srcRelPath] into [targetRelPath]'s parent directory first if needed.
+  Future<void> reorderDocEntry({
+    required String srcRelPath,
+    required String targetRelPath,
+    required bool placeAfter,
+  }) async {
+    final srcNorm = normalizeDocRelPath(srcRelPath);
+    final tgtNorm = normalizeDocRelPath(targetRelPath);
+    if (srcNorm.isEmpty || tgtNorm.isEmpty || srcNorm == tgtNorm) return;
+
+    final srcParent = getParentRelPath(srcNorm);
+    final tgtParent = getParentRelPath(tgtNorm);
+    final srcName = getBaseName(srcNorm);
+    final tgtName = getBaseName(tgtNorm);
+
+    if (srcParent != tgtParent) {
+      if (!isMarkdownDocPath(srcNorm)) {
+        showToast(_s.t('跨目录拖拽仅支持 Markdown 文档', 'Cross-folder drag supports Markdown docs'), isError: true);
+        return;
+      }
+      await moveDoc(srcNorm, tgtParent);
+    }
+
+    // Build current sibling order for tgtParent
+    final siblings = state.docsTree
+        .where((e) => getParentRelPath(e.relPath) == tgtParent)
+        .toList();
+    final existingOrder = state.workspace.meta.docOrder?[tgtParent] ?? const <String>[];
+    final orderedNames = <String>[
+      ...existingOrder.where((name) => siblings.any((s) => s.name == name)),
+      ...siblings.map((s) => s.name).where((name) => !existingOrder.contains(name)),
+    ];
+
+    orderedNames.remove(srcName);
+    final tgtIdx = orderedNames.indexOf(tgtName);
+    if (tgtIdx < 0) {
+      orderedNames.add(srcName);
+    } else {
+      orderedNames.insert(placeAfter ? tgtIdx + 1 : tgtIdx, srcName);
+    }
+
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final nextDocOrder = <String, List<String>>{
+      ...?state.workspace.meta.docOrder,
+      tgtParent: orderedNames,
+    };
+    final nextMeta = Meta(
+      schemaVersion: state.workspace.meta.schemaVersion,
+      lastOpenDate: state.workspace.meta.lastOpenDate,
+      hasSample: state.workspace.meta.hasSample,
+      lastExportAt: state.workspace.meta.lastExportAt,
+      docOrder: nextDocOrder,
+      docOrderUpdatedAt: now,
+    );
+    await _commitWorkspace(
+      WorkspaceData(
+        meta: nextMeta,
+        tasks: state.workspace.tasks,
+        projects: state.workspace.projects,
+        notes: state.workspace.notes,
+        stickies: state.workspace.stickies,
+      ),
+      shard: 'meta.json',
+    );
+    showToast(_s.t('已更新文档排序', 'Document order updated'));
+  }
+
   Future<void> renameDoc(String oldRelPath, String newName) async {
     final oldNorm = normalizeDocRelPath(oldRelPath);
     final parent = getParentRelPath(oldNorm);

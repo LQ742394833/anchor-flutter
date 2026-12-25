@@ -8,6 +8,7 @@ import 'package:anchor_mobile/store/workbench_notifier.dart';
 import 'package:anchor_mobile/ui/sheets/task_editor_sheet.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
+import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -229,48 +230,17 @@ class _TasksTabState extends ConsumerState<TasksTab> {
               ),
             ),
 
-            // Full-width 3-segment glass switcher (列表 / 状态看板 / 项目看板)
+            // Full-width 3-segment frosted glass switcher (列表 / 状态看板 / 项目看板)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-              child: Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  color: t.bgCardSolid,
-                  borderRadius: BorderRadius.circular(13),
-                  border: Border.all(color: t.hairlineSoft),
-                ),
-                child: Row(
-                  children: [
-                    ('list', s.t('列表', 'List')),
-                    ('status', s.t('状态看板', 'Status')),
-                    ('project', s.t('项目看板', 'Projects')),
-                  ].map((m) {
-                    final sel = viewMode == m.$1;
-                    return Expanded(
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(10),
-                        onTap: () => notifier.updateUiPrefs((p) => p.copyWith(tasksViewMode: m.$1)),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          decoration: BoxDecoration(
-                            color: sel ? t.bgMuted : Colors.transparent,
-                            borderRadius: BorderRadius.circular(10),
-                            border: sel ? Border.all(color: t.hairline) : null,
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            m.$2,
-                            style: TextStyle(
-                              color: sel ? t.text1 : t.text3,
-                              fontSize: 13,
-                              fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
+              child: LiquidSegmentedBar<String>(
+                value: viewMode,
+                options: [
+                  (key: 'list', label: s.t('列表', 'List')),
+                  (key: 'status', label: s.t('状态看板', 'Status')),
+                  (key: 'project', label: s.t('项目看板', 'Projects')),
+                ],
+                onChanged: (v) => notifier.updateUiPrefs((p) => p.copyWith(tasksViewMode: v)),
               ),
             ),
 
@@ -936,11 +906,7 @@ class _TaskRowCard extends StatelessWidget {
       onLongPress: onLongPress,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          color: t.bgCardSolid,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: t.hairlineSoft),
-        ),
+        decoration: anchorCardDecoration(context, radius: 14),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

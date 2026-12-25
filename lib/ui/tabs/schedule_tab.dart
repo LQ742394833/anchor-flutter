@@ -6,6 +6,7 @@ import 'package:anchor_mobile/store/workbench_notifier.dart';
 import 'package:anchor_mobile/ui/sheets/task_editor_sheet.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
+import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -122,11 +123,7 @@ class _ScheduleTabState extends ConsumerState<ScheduleTab> {
         // Calendar grid
         Container(
           padding: const EdgeInsets.all(6),
-          decoration: BoxDecoration(
-            color: t.bgCardSolid,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: t.hairline),
-          ),
+          decoration: anchorCardDecoration(context, radius: 16),
           child: GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
@@ -246,11 +243,7 @@ class _ScheduleTabState extends ConsumerState<ScheduleTab> {
                 ),
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                  decoration: BoxDecoration(
-                    color: t.bgCardSolid,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: t.hairline),
-                  ),
+                  decoration: anchorCardDecoration(context, radius: 14),
                   child: Row(
                     children: [
                       GestureDetector(

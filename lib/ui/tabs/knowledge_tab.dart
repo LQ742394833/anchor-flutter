@@ -1,5 +1,7 @@
+import 'package:anchor_mobile/domain/doc_drag.dart';
 import 'package:anchor_mobile/domain/doc_sync.dart';
 import 'package:anchor_mobile/domain/docs.dart';
+import 'package:anchor_mobile/domain/types.dart';
 import 'package:anchor_mobile/l10n/strings.dart';
 import 'package:anchor_mobile/store/workbench_notifier.dart';
 import 'package:anchor_mobile/ui/sheets/doc_reader_sheet.dart';
@@ -7,6 +9,7 @@ import 'package:anchor_mobile/ui/sheets/move_to_sheet.dart';
 import 'package:anchor_mobile/ui/sheets/sync_sheet.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
+import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -367,11 +370,7 @@ class _KnowledgeTabState extends ConsumerState<KnowledgeTab> {
                           ),
                           Container(
                             padding: const EdgeInsets.symmetric(vertical: 4),
-                            decoration: BoxDecoration(
-                              color: t.bgCardSolid,
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: t.hairlineSoft),
-                            ),
+                            decoration: anchorCardDecoration(context, radius: 16),
                             child: Column(
                               children: pinned.map((rel) {
                                 final isDir = allDirs.contains(rel);
@@ -409,11 +408,7 @@ class _KnowledgeTabState extends ConsumerState<KnowledgeTab> {
                         // Directory tree wrapped in ONE sleek rounded card (matches PWA ap-card)
                         Container(
                           padding: const EdgeInsets.symmetric(vertical: 4),
-                          decoration: BoxDecoration(
-                            color: t.bgCardSolid,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: t.hairlineSoft),
-                          ),
+                          decoration: anchorCardDecoration(context, radius: 16),
                           child: Column(
                             children: flatMatches != null
                                 ? flatMatches
@@ -470,9 +465,9 @@ class _KnowledgeTabState extends ConsumerState<KnowledgeTab> {
       final isExpanded = _expanded.contains(entry.relPath);
       final hasChildren = entry.isDir && node.children.isNotEmpty;
 
-      out.add(_TreeRow(
+      out.add(_DraggableTreeRow(
+        entry: entry,
         name: entry.isDir ? entry.name : stripDocExtension(entry.name),
-        isDir: entry.isDir,
         hasChildren: hasChildren,
         isExpanded: isExpanded,
         isPdf: isPdfDocPath(entry.relPath),
@@ -502,6 +497,23 @@ class _KnowledgeTabState extends ConsumerState<KnowledgeTab> {
           isPinned: pinned.contains(entry.relPath),
           s: s,
         ),
+        onDrop: (src, zone) async {
+          final notifier = ref.read(workbenchProvider.notifier);
+          if (zone is DropZoneInside) {
+            if (!src.isDir) {
+              await notifier.moveDoc(src.relPath, zone.dirRelPath);
+              if (mounted && zone.dirRelPath.isNotEmpty) {
+                setState(() => _expanded.add(zone.dirRelPath));
+              }
+            }
+          } else if (zone is DropZoneSibling) {
+            await notifier.reorderDocEntry(
+              srcRelPath: src.relPath,
+              targetRelPath: zone.targetRelPath,
+              placeAfter: zone.kind == 'after',
+            );
+          }
+        },
       ));
 
       if (entry.isDir && isExpanded && node.children.isNotEmpty) {
@@ -509,6 +521,154 @@ class _KnowledgeTabState extends ConsumerState<KnowledgeTab> {
       }
     }
     return out;
+  }
+}
+
+/// Long-press draggable + drop-zone aware tree row (300ms delay, 70% frosted ghost,
+/// 20/60/20 folder & 50/50 file drop zones powered by `resolveDropZone`).
+class _DraggableTreeRow extends StatefulWidget {
+  const _DraggableTreeRow({
+    required this.entry,
+    required this.name,
+    required this.hasChildren,
+    required this.isExpanded,
+    required this.isPdf,
+    required this.isHtml,
+    required this.isPinned,
+    required this.isConflict,
+    required this.fileCount,
+    required this.depth,
+    required this.onTap,
+    required this.onMore,
+    required this.onDrop,
+  });
+
+  final DocEntry entry;
+  final String name;
+  final bool hasChildren;
+  final bool isExpanded;
+  final bool isPdf;
+  final bool isHtml;
+  final bool isPinned;
+  final bool isConflict;
+  final int? fileCount;
+  final int depth;
+  final VoidCallback onTap;
+  final VoidCallback onMore;
+  final Future<void> Function(DocEntry src, DropZone zone) onDrop;
+
+  @override
+  State<_DraggableTreeRow> createState() => _DraggableTreeRowState();
+}
+
+class _DraggableTreeRowState extends State<_DraggableTreeRow> {
+  DropZone? _hoverZone;
+
+  DropZone? _computeZone(DragTargetDetails<DocEntry> details) {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || box.size.height <= 0) return null;
+    final local = box.globalToLocal(details.offset);
+    final ratio = (local.dy / box.size.height).clamp(0.0, 1.0);
+    return resolveDropZone(
+      srcRelPath: details.data.relPath,
+      srcIsDir: details.data.isDir,
+      targetRelPath: widget.entry.relPath,
+      targetIsDir: widget.entry.isDir,
+      ratio: ratio,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final width = MediaQuery.of(context).size.width * 0.70;
+
+    final row = _TreeRow(
+      name: widget.name,
+      isDir: widget.entry.isDir,
+      hasChildren: widget.hasChildren,
+      isExpanded: widget.isExpanded,
+      isPdf: widget.isPdf,
+      isHtml: widget.isHtml,
+      isPinned: widget.isPinned,
+      isConflict: widget.isConflict,
+      fileCount: widget.fileCount,
+      depth: widget.depth,
+      onTap: widget.onTap,
+      onMore: widget.onMore,
+    );
+
+    final isInside = _hoverZone is DropZoneInside;
+    final isBefore = _hoverZone is DropZoneSibling && (_hoverZone! as DropZoneSibling).kind == 'before';
+    final isAfter = _hoverZone is DropZoneSibling && (_hoverZone! as DropZoneSibling).kind == 'after';
+
+    return DragTarget<DocEntry>(
+      onWillAcceptWithDetails: (details) => details.data.relPath != widget.entry.relPath,
+      onMove: (details) {
+        final next = _computeZone(details);
+        if (dropZoneKey(next) != dropZoneKey(_hoverZone)) {
+          setState(() => _hoverZone = next);
+        }
+      },
+      onLeave: (_) {
+        if (_hoverZone != null) setState(() => _hoverZone = null);
+      },
+      onAcceptWithDetails: (details) {
+        final zone = _hoverZone ?? _computeZone(details);
+        setState(() => _hoverZone = null);
+        if (zone != null) {
+          widget.onDrop(details.data, zone);
+        }
+      },
+      builder: (context, _, _) => LongPressDraggable<DocEntry>(
+        data: widget.entry,
+        delay: const Duration(milliseconds: 300),
+        hapticFeedbackOnStart: true,
+        feedback: Material(
+          color: Colors.transparent,
+          child: SizedBox(
+            width: width,
+            child: LiquidGlassSurface(
+              borderRadius: BorderRadius.circular(12),
+              blur: 16,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  Icon(
+                    widget.entry.isDir ? LucideIcons.folder : LucideIcons.fileText,
+                    size: 16,
+                    color: t.accent,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      widget.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: t.text1, fontSize: 13.5, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        childWhenDragging: Opacity(opacity: 0.35, child: row),
+        child: Container(
+          decoration: BoxDecoration(
+            color: isInside ? t.accentSoft : Colors.transparent,
+            borderRadius: isInside ? BorderRadius.circular(10) : null,
+            border: isInside
+                ? Border.all(color: t.accent, width: 1.2)
+                : Border(
+                    top: isBefore ? BorderSide(color: t.accent, width: 2.5) : BorderSide.none,
+                    bottom: isAfter ? BorderSide(color: t.accent, width: 2.5) : BorderSide.none,
+                  ),
+          ),
+          child: row,
+        ),
+      ),
+    );
   }
 }
 

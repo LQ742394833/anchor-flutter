@@ -6,6 +6,7 @@ import 'package:anchor_mobile/store/workbench_notifier.dart';
 import 'package:anchor_mobile/ui/sheets/task_editor_sheet.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
+import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -142,68 +143,38 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
         ListView(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
           children: [
-            // Unified 5-segment glass pill bar (matches PWA)
-            Container(
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                color: t.bgCardSolid,
-                borderRadius: BorderRadius.circular(13),
-                border: Border.all(color: t.hairlineSoft),
-              ),
-              child: Row(
-                children: grans.map((g) {
-                  final sel = _granularity == g.$1;
-                  return Expanded(
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(10),
-                      onTap: () async {
-                        if (g.$1 == 'custom') {
-                          final range = await showDateRangePicker(
-                            context: context,
-                            firstDate: DateTime(2020),
-                            lastDate: DateTime(2100),
-                            initialDateRange: DateTimeRange(
-                              start: parseLocalDate(period.startDate) ?? DateTime.now().subtract(const Duration(days: 6)),
-                              end: parseLocalDate(period.endDate) ?? DateTime.now(),
-                            ),
-                          );
-                          if (range != null && mounted) {
-                            setState(() {
-                              _granularity = 'custom';
-                              _customStart = formatDate(range.start);
-                              _customEnd = formatDate(range.end);
-                              _expandHeatmap = false;
-                            });
-                          }
-                        } else {
-                          setState(() {
-                            _granularity = g.$1;
-                            _offset = 0;
-                            _expandHeatmap = false;
-                          });
-                        }
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        decoration: BoxDecoration(
-                          color: sel ? t.bgMuted : Colors.transparent,
-                          borderRadius: BorderRadius.circular(10),
-                          border: sel ? Border.all(color: t.hairline) : null,
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          g.$2,
-                          style: TextStyle(
-                            color: sel ? t.text1 : t.text3,
-                            fontSize: 13,
-                            fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
-                          ),
-                        ),
-                      ),
+            // Unified 5-segment frosted glass pill bar (matches PWA)
+            LiquidSegmentedBar<String>(
+              value: _granularity,
+              options: grans.map((g) => (key: g.$1, label: g.$2)).toList(),
+              onChanged: (g) async {
+                if (g == 'custom') {
+                  final range = await showDateRangePicker(
+                    context: context,
+                    firstDate: DateTime(2020),
+                    lastDate: DateTime(2100),
+                    initialDateRange: DateTimeRange(
+                      start: parseLocalDate(period.startDate) ??
+                          DateTime.now().subtract(const Duration(days: 6)),
+                      end: parseLocalDate(period.endDate) ?? DateTime.now(),
                     ),
                   );
-                }).toList(),
-              ),
+                  if (range != null && mounted) {
+                    setState(() {
+                      _granularity = 'custom';
+                      _customStart = formatDate(range.start);
+                      _customEnd = formatDate(range.end);
+                      _expandHeatmap = false;
+                    });
+                  }
+                } else {
+                  setState(() {
+                    _granularity = g;
+                    _offset = 0;
+                    _expandHeatmap = false;
+                  });
+                }
+              },
             ),
             const SizedBox(height: 12),
 
@@ -308,11 +279,7 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
             // Unified 5-column KPI + Vertical Depth Meter Card (matches PWA!)
             Container(
               padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
-              decoration: BoxDecoration(
-                color: t.bgCardSolid,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: t.hairlineSoft),
-              ),
+              decoration: anchorCardDecoration(context, radius: 16),
               child: IntrinsicHeight(
                 child: Row(
                   children: [
@@ -384,11 +351,7 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
             // Heatmap Card with 5-level legend + today ring + centered Expand
             Container(
               padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: t.bgCardSolid,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: t.hairlineSoft),
-              ),
+              decoration: anchorCardDecoration(context, radius: 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -511,11 +474,7 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
               const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: t.bgCardSolid,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: t.hairlineSoft),
-                ),
+                decoration: anchorCardDecoration(context, radius: 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -568,11 +527,7 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
               const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: t.bgCardSolid,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: t.hairlineSoft),
-                ),
+                decoration: anchorCardDecoration(context, radius: 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [

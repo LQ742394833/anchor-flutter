@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:anchor_mobile/store/workbench_state.dart';
 import 'package:anchor_mobile/theme/anchor_tokens.g.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
@@ -36,31 +38,41 @@ Future<T?> showAnchorSheet<T>({
     barrierColor: t.backdropMask,
     builder: (ctx) {
       final tokens = ctx.tokens;
-      return Container(
-        decoration: BoxDecoration(
-          color: tokens.surface,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-          border: Border(
-            top: BorderSide(color: tokens.hairline),
-            left: BorderSide(color: tokens.hairline),
-            right: BorderSide(color: tokens.hairline),
-          ),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 10),
-            Container(
-              width: 38,
-              height: 4,
-              decoration: BoxDecoration(
-                color: tokens.text4.withValues(alpha: 0.45),
-                borderRadius: BorderRadius.circular(2),
+      final isDark = Theme.of(ctx).brightness == Brightness.dark;
+      return ClipRRect(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+          child: Container(
+            decoration: BoxDecoration(
+              color: tokens.thick.withValues(alpha: isDark ? 0.88 : 0.94),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+              border: Border(
+                top: BorderSide(
+                  color: isDark ? Colors.white.withValues(alpha: 0.16) : tokens.hairline,
+                  width: 0.9,
+                ),
+                left: BorderSide(color: tokens.hairlineSoft),
+                right: BorderSide(color: tokens.hairlineSoft),
               ),
             ),
-            const SizedBox(height: 6),
-            Flexible(child: builder(ctx)),
-          ],
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(height: 10),
+                Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: tokens.text4.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Flexible(child: builder(ctx)),
+              ],
+            ),
+          ),
         ),
       );
     },

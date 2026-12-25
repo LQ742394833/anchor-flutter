@@ -5,6 +5,7 @@ import 'package:anchor_mobile/store/workbench_notifier.dart';
 import 'package:anchor_mobile/ui/sheets/note_editor_sheet.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
+import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -166,11 +167,7 @@ class _NotesTabState extends ConsumerState<NotesTab> {
                                     ),
                                     child: Container(
                                       padding: const EdgeInsets.all(14),
-                                      decoration: BoxDecoration(
-                                        color: t.bgCardSolid,
-                                        borderRadius: BorderRadius.circular(14),
-                                        border: Border.all(color: t.hairline),
-                                      ),
+                                      decoration: anchorCardDecoration(context, radius: 14),
                                       child: Column(
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [

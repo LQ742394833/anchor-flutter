@@ -15,6 +15,7 @@ import 'package:anchor_mobile/ui/tabs/schedule_tab.dart';
 import 'package:anchor_mobile/ui/tabs/tasks_tab.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
+import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -129,10 +130,30 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
       SyncIndicatorKind.synced => (t.statusGreen, s.syncSynced),
     };
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final topBarHeight = MediaQuery.of(context).padding.top + kToolbarHeight;
+
     return Scaffold(
       backgroundColor: t.canvas,
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
-        backgroundColor: t.canvas,
+        backgroundColor: Colors.transparent,
+        flexibleSpace: ClipRect(
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+            child: Container(
+              decoration: BoxDecoration(
+                color: t.glass.withValues(alpha: isDark ? 0.62 : 0.78),
+                border: Border(
+                  bottom: BorderSide(
+                    color: isDark ? Colors.white.withValues(alpha: 0.08) : t.hairlineSoft,
+                    width: 0.6,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
         titleSpacing: 16,
         title: Row(
           children: [
@@ -236,83 +257,85 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
       ),
       body: Stack(
         children: [
-          IndexedStack(
-            index: activeTab.index,
-            children: const [
-              TasksTab(),
-              ScheduleTab(),
-              KnowledgeTab(),
-              NotesTab(),
-              ReviewTab(),
-            ],
+          // Signature nautical bathymetric contour wave background
+          Positioned.fill(
+            child: AnchorContourBackground(skinId: state.uiPrefs.skinId),
           ),
 
-          // Floating glass 5-tab bottom bar
+          Padding(
+            padding: EdgeInsets.only(top: topBarHeight),
+            child: IndexedStack(
+              index: activeTab.index,
+              children: const [
+                TasksTab(),
+                ScheduleTab(),
+                KnowledgeTab(),
+                NotesTab(),
+                ReviewTab(),
+              ],
+            ),
+          ),
+
+          // Floating Liquid Glass 5-tab bottom capsule (matches PWA .m-floating-tabbar)
           Positioned(
             left: 14,
             right: 14,
             bottom: MediaQuery.of(context).padding.bottom + 10,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(24),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                child: Container(
-                  height: 62,
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: t.glass.withValues(alpha: 0.88),
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(color: t.hairline),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.14),
-                        blurRadius: 20,
-                        offset: const Offset(0, 6),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    children: tabMetas.map((m) {
-                      final selected = m.tab == activeTab;
-                      return Expanded(
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(18),
-                          onTap: () => notifier.updateUiPrefs(
-                            (p) => p.copyWith(activeTab: m.tab),
-                          ),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 180),
-                            curve: Curves.easeOutCubic,
-                            decoration: BoxDecoration(
-                              color: selected ? t.accentSoft : Colors.transparent,
-                              borderRadius: BorderRadius.circular(18),
-                            ),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  m.icon,
-                                  size: 19,
-                                  color: selected ? t.accent : t.text3,
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  m.label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: selected ? t.accent : t.text3,
-                                    fontSize: 10.5,
-                                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            child: LiquidGlassSurface(
+              borderRadius: BorderRadius.circular(28),
+              blur: 22,
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+              child: SizedBox(
+                height: 54,
+                child: Row(
+                  children: tabMetas.map((m) {
+                    final selected = m.tab == activeTab;
+                    return Expanded(
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(22),
+                        onTap: () => notifier.updateUiPrefs(
+                          (p) => p.copyWith(activeTab: m.tab),
+                        ),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          curve: Curves.easeOutCubic,
+                          decoration: selected
+                              ? BoxDecoration(
+                                  color: t.accentSoft.withValues(alpha: isDark ? 0.32 : 0.22),
+                                  borderRadius: BorderRadius.circular(22),
+                                  border: Border.all(
+                                    color: isDark
+                                        ? Colors.white.withValues(alpha: 0.16)
+                                        : t.accent.withValues(alpha: 0.28),
+                                    width: 0.8,
                                   ),
+                                )
+                              : null,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                m.icon,
+                                size: 19,
+                                color: selected ? t.accent : t.text3,
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                m.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: selected ? t.accent : t.text3,
+                                  fontSize: 10.5,
+                                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                         ),
-                      );
-                    }).toList(),
-                  ),
+                      ),
+                    );
+                  }).toList(),
                 ),
               ),
             ),
