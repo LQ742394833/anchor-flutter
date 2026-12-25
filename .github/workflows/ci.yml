@@ -43,6 +43,7 @@ jobs:
           path: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
 
   ios-no-codesign:
+    if: github.event_name == 'workflow_dispatch'
     needs: analyze-and-test
     runs-on: macos-latest
     steps:

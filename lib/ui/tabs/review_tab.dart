@@ -3,6 +3,7 @@ import 'package:anchor_mobile/domain/review.dart';
 import 'package:anchor_mobile/domain/types.dart';
 import 'package:anchor_mobile/l10n/strings.dart';
 import 'package:anchor_mobile/store/workbench_notifier.dart';
+import 'package:anchor_mobile/ui/sheets/task_editor_sheet.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
 import 'package:flutter/services.dart';
@@ -21,6 +22,8 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
   String _granularity = 'week';
   int _offset = 0;
   bool _expandHeatmap = false;
+  String? _customStart;
+  String? _customEnd;
 
   String _generateMarkdown(
     ReviewSnapshot snap,
@@ -56,6 +59,7 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
   List<({String date, int count})> _buildHeatmapSeries(
     ReviewPeriod period,
     List<Task> doneTasks,
+    String today,
   ) {
     final counts = <String, int>{};
     for (final task in doneTasks) {
@@ -64,14 +68,20 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
         counts[d] = (counts[d] ?? 0) + 1;
       }
     }
-    final span = period.daySpan.clamp(1, 42);
-    final start = span < period.daySpan
-        ? shiftDate(period.endDate, -(span - 1))
-        : period.startDate;
-    return List.generate(span, (i) {
+    // Always show up to 28 days (4 weeks) for expandable heatmap, aligned to week end
+    final totalDays = period.daySpan <= 7 ? 28 : period.daySpan.clamp(7, 42);
+    final end = period.endDate;
+    final start = shiftDate(end, -(totalDays - 1));
+    return List.generate(totalDays, (i) {
       final d = shiftDate(start, i);
       return (date: d, count: counts[d] ?? 0);
     });
+  }
+
+  String _shortMd(int? epochMs) {
+    if (epochMs == null || epochMs <= 0) return '';
+    final d = DateTime.fromMillisecondsSinceEpoch(epochMs);
+    return '${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}';
   }
 
   @override
@@ -85,6 +95,8 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
       granularity: _granularity,
       today: state.today,
       offset: _offset,
+      customStart: _customStart,
+      customEnd: _customEnd,
       lang: state.uiPrefs.lang,
     );
     final snap = computeReview(
@@ -108,7 +120,7 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
         proj.id: proj.color,
     };
 
-    final daily = _buildHeatmapSeries(period, p.doneTasks);
+    final daily = _buildHeatmapSeries(period, p.doneTasks, state.today);
     final visibleHeatmap = _expandHeatmap || daily.length <= 7
         ? daily
         : daily.sublist(daily.length - 7);
@@ -119,191 +131,345 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
       ('week', s.revWeek),
       ('month', s.revMonth),
       ('year', s.revYear),
+      ('custom', s.t('自定义', 'Custom')),
     ];
+
+    final maxMetric = [p.doneCount, p.createdCount, p.docsCount, p.notesCount, 1]
+        .reduce((a, b) => a > b ? a : b);
 
     return Stack(
       children: [
         ListView(
-          padding: const EdgeInsets.fromLTRB(16, 6, 16, 110),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
           children: [
-            // Granularity switcher
-            Row(
-              children: grans.map((g) {
-                final sel = _granularity == g.$1;
-                return Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 3),
+            // Unified 5-segment glass pill bar (matches PWA)
+            Container(
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: t.bgCardSolid,
+                borderRadius: BorderRadius.circular(13),
+                border: Border.all(color: t.hairlineSoft),
+              ),
+              child: Row(
+                children: grans.map((g) {
+                  final sel = _granularity == g.$1;
+                  return Expanded(
                     child: InkWell(
                       borderRadius: BorderRadius.circular(10),
-                      onTap: () => setState(() {
-                        _granularity = g.$1;
-                        _offset = 0;
-                        _expandHeatmap = false;
-                      }),
+                      onTap: () async {
+                        if (g.$1 == 'custom') {
+                          final range = await showDateRangePicker(
+                            context: context,
+                            firstDate: DateTime(2020),
+                            lastDate: DateTime(2100),
+                            initialDateRange: DateTimeRange(
+                              start: parseLocalDate(period.startDate) ?? DateTime.now().subtract(const Duration(days: 6)),
+                              end: parseLocalDate(period.endDate) ?? DateTime.now(),
+                            ),
+                          );
+                          if (range != null && mounted) {
+                            setState(() {
+                              _granularity = 'custom';
+                              _customStart = formatDate(range.start);
+                              _customEnd = formatDate(range.end);
+                              _expandHeatmap = false;
+                            });
+                          }
+                        } else {
+                          setState(() {
+                            _granularity = g.$1;
+                            _offset = 0;
+                            _expandHeatmap = false;
+                          });
+                        }
+                      },
                       child: Container(
                         padding: const EdgeInsets.symmetric(vertical: 8),
                         decoration: BoxDecoration(
-                          color: sel ? t.accentSoft : t.bgCardSolid,
+                          color: sel ? t.bgMuted : Colors.transparent,
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: sel ? t.accent : t.hairline),
+                          border: sel ? Border.all(color: t.hairline) : null,
                         ),
                         alignment: Alignment.center,
                         child: Text(
                           g.$2,
                           style: TextStyle(
-                            color: sel ? t.accent : t.text2,
+                            color: sel ? t.text1 : t.text3,
                             fontSize: 13,
                             fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
                           ),
                         ),
                       ),
                     ),
-                  ),
-                );
-              }).toList(),
+                  );
+                }).toList(),
+              ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
 
-            // Period nav
+            // Period navigator: < | 2026-W52 + range | >
             Row(
               children: [
-                IconButton(
-                  icon: Icon(LucideIcons.chevronLeft, size: 18, color: t.text2),
-                  onPressed: () => setState(() {
+                _SquareNavBtn(
+                  icon: LucideIcons.chevronLeft,
+                  onTap: () => setState(() {
                     _offset--;
                     _expandHeatmap = false;
                   }),
                 ),
                 Expanded(
-                  child: Text(
-                    period.label,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: t.text1, fontSize: 15, fontWeight: FontWeight.w700),
+                  child: Column(
+                    children: [
+                      Text(
+                        period.label,
+                        style: TextStyle(color: t.text1, fontSize: 16, fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${period.startDate} ~ ${period.endDate}',
+                        style: TextStyle(color: t.text3, fontSize: 11.5),
+                      ),
+                    ],
                   ),
                 ),
-                IconButton(
-                  icon: Icon(LucideIcons.chevronRight, size: 18, color: t.text2),
-                  onPressed: () => setState(() {
+                _SquareNavBtn(
+                  icon: LucideIcons.chevronRight,
+                  onTap: () => setState(() {
                     _offset++;
                     _expandHeatmap = false;
                   }),
                 ),
               ],
             ),
+            const SizedBox(height: 16),
 
-            // 4 KPI cards
+            // "个人复盘 · 最多的一天" header + inline Archive pill button
             Row(
               children: [
-                _KpiCard(label: s.revCompleted, value: '${p.doneCount}', color: t.statusGreen),
+                Text(
+                  s.t('个人复盘', 'Personal Review'),
+                  style: TextStyle(color: t.text1, fontSize: 15, fontWeight: FontWeight.w700),
+                ),
                 const SizedBox(width: 8),
-                _KpiCard(label: s.revCreated, value: '${p.createdCount}', color: t.accent),
-                const SizedBox(width: 8),
-                _KpiCard(label: s.revDocs, value: '${p.docsCount}', color: t.statusSky),
-                const SizedBox(width: 8),
-                _KpiCard(label: s.revNotes, value: '${p.notesCount}', color: t.statusOrange),
-              ],
-            ),
-            const SizedBox(height: 12),
-
-            // Completion rate bar
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: t.bgCardSolid,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: t.hairline),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(s.revCompletionRate, style: TextStyle(color: t.text2, fontSize: 13, fontWeight: FontWeight.w600)),
-                      const Spacer(),
-                      Text(
-                        '${p.completionRate}%',
-                        style: TextStyle(color: t.accent, fontSize: 16, fontWeight: FontWeight.w800),
-                      ),
-                    ],
+                Expanded(
+                  child: Text(
+                    p.bestDay != null
+                        ? s.t('最多的一天：${p.bestDay!.date} (${p.bestDay!.count} 件)', 'Best: ${p.bestDay!.date} (${p.bestDay!.count})')
+                        : '',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: t.text3, fontSize: 11.5),
                   ),
-                  const SizedBox(height: 8),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
-                    child: LinearProgressIndicator(
-                      value: (p.completionRate / 100.0).clamp(0.0, 1.0),
-                      minHeight: 8,
-                      backgroundColor: t.bgSubtle,
-                      valueColor: AlwaysStoppedAnimation<Color>(t.accent),
+                ),
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () async {
+                    final target = resolveReviewDocTarget(period, lang: state.uiPrefs.lang);
+                    final relPath = '${target.folderRelPath}/${target.baseTitle}.md';
+                    final exists = state.docsTree.any((e) => e.relPath == relPath);
+                    if (exists) {
+                      final ok = await showAnchorConfirm(
+                        context: context,
+                        title: s.t('覆盖归档文档', 'Overwrite Archive'),
+                        message: s.t('知识库已存在「$relPath」，确认覆盖？', '"$relPath" already exists. Overwrite?'),
+                        confirmLabel: s.confirm,
+                        cancelLabel: s.cancel,
+                      );
+                      if (!ok) return;
+                    }
+                    final md = _generateMarkdown(snap, riskTasks, s);
+                    await notifier.saveDocContent(relPath, md);
+                    notifier.showToast(s.t('已归档至 $relPath', 'Archived to $relPath'));
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: t.accentSoft,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: t.accent.withValues(alpha: 0.45)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(LucideIcons.archive, size: 13, color: t.accent),
+                        const SizedBox(width: 4),
+                        Text(
+                          s.t('归档', 'Archive'),
+                          style: TextStyle(color: t.accent, fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                      ],
                     ),
                   ),
-                ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+
+            // Unified 5-column KPI + Vertical Depth Meter Card (matches PWA!)
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+              decoration: BoxDecoration(
+                color: t.bgCardSolid,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: t.hairlineSoft),
+              ),
+              child: IntrinsicHeight(
+                child: Row(
+                  children: [
+                    _GaugeCol(
+                      value: p.doneCount,
+                      label: s.revCompleted,
+                      color: t.statusGreen,
+                      ratio: p.doneCount / maxMetric,
+                    ),
+                    _VertDivider(color: t.hairlineSoft),
+                    _GaugeCol(
+                      value: p.createdCount,
+                      label: s.revCreated,
+                      color: t.statusSky,
+                      ratio: p.createdCount / maxMetric,
+                    ),
+                    _VertDivider(color: t.hairlineSoft),
+                    _GaugeCol(
+                      value: p.docsCount,
+                      label: s.revDocs,
+                      color: t.accent,
+                      ratio: p.docsCount / maxMetric,
+                    ),
+                    _VertDivider(color: t.hairlineSoft),
+                    _GaugeCol(
+                      value: p.notesCount,
+                      label: s.revNotes,
+                      color: t.statusOrange,
+                      ratio: p.notesCount / maxMetric,
+                    ),
+                    _VertDivider(color: t.hairlineSoft),
+                    // 5th column: Vertical completion depth meter
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Container(
+                            width: 10,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: t.bgSubtle,
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            alignment: Alignment.bottomCenter,
+                            child: FractionallySizedBox(
+                              heightFactor: (p.completionRate / 100.0).clamp(0.08, 1.0),
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: t.accent,
+                                  borderRadius: BorderRadius.circular(5),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            '${p.completionRate}%',
+                            style: TextStyle(color: t.accent, fontSize: 12, fontWeight: FontWeight.w700),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: 12),
 
-            // Heatmap
+            // Heatmap Card with 5-level legend + today ring + centered Expand
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 color: t.bgCardSolid,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: t.hairline),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: t.hairlineSoft),
               ),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
                     children: [
-                      Text(s.revHeatmap, style: TextStyle(color: t.text2, fontSize: 13, fontWeight: FontWeight.w600)),
+                      Text(s.revHeatmap, style: TextStyle(color: t.text1, fontSize: 13.5, fontWeight: FontWeight.w700)),
                       const Spacer(),
-                      if (daily.length > 7)
-                        TextButton(
-                          style: TextButton.styleFrom(
-                            padding: EdgeInsets.zero,
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      Text(s.t('少', 'Less'), style: TextStyle(color: t.text3, fontSize: 11)),
+                      const SizedBox(width: 5),
+                      ...List.generate(5, (lvl) {
+                        final c = lvl == 0
+                            ? t.bgSubtle
+                            : t.accent.withValues(alpha: 0.22 + lvl * 0.19);
+                        return Container(
+                          width: 9,
+                          height: 9,
+                          margin: const EdgeInsets.symmetric(horizontal: 1.5),
+                          decoration: BoxDecoration(
+                            color: c,
+                            borderRadius: BorderRadius.circular(2.5),
                           ),
-                          onPressed: () => setState(() => _expandHeatmap = !_expandHeatmap),
-                          child: Text(
-                            _expandHeatmap ? s.revCollapse : s.revExpand,
-                            style: TextStyle(color: t.accent, fontSize: 12),
-                          ),
-                        ),
+                        );
+                      }),
+                      const SizedBox(width: 5),
+                      Text(s.t('多', 'More'), style: TextStyle(color: t.text3, fontSize: 11)),
                     ],
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   GridView.builder(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: 7,
-                      crossAxisSpacing: 6,
-                      mainAxisSpacing: 6,
-                      childAspectRatio: 1.25,
+                      crossAxisSpacing: 7,
+                      mainAxisSpacing: 7,
+                      childAspectRatio: 1.0,
                     ),
                     itemCount: visibleHeatmap.length,
                     itemBuilder: (_, i) {
                       final cell = visibleHeatmap[i];
-                      final ratio = cell.count == 0 ? 0.0 : (cell.count / maxCount).clamp(0.2, 1.0);
+                      final isToday = cell.date == state.today;
+                      final ratio = cell.count == 0 ? 0.0 : (cell.count / maxCount).clamp(0.25, 1.0);
+                      final dayNum = cell.date.substring(8);
                       return Container(
                         decoration: BoxDecoration(
                           color: cell.count == 0
                               ? t.bgSubtle
-                              : t.accent.withValues(alpha: 0.2 + ratio * 0.75),
-                          borderRadius: BorderRadius.circular(6),
+                              : t.accent.withValues(alpha: 0.25 + ratio * 0.72),
+                          borderRadius: BorderRadius.circular(10),
+                          border: isToday ? Border.all(color: t.accent, width: 1.8) : null,
                         ),
                         alignment: Alignment.center,
                         child: Text(
-                          cell.count > 0 ? '${cell.count}' : cell.date.substring(8),
+                          dayNum.startsWith('0') ? dayNum.substring(1) : dayNum,
                           style: TextStyle(
-                            color: cell.count > 0 ? t.accentInk : t.text4,
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w600,
+                            color: cell.count > 0 ? t.accentInk : (isToday ? t.text1 : t.text2),
+                            fontSize: 14,
+                            fontWeight: (cell.count > 0 || isToday) ? FontWeight.w700 : FontWeight.w500,
                           ),
                         ),
                       );
                     },
                   ),
+                  if (daily.length > 7) ...[
+                    const SizedBox(height: 10),
+                    Center(
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () => setState(() => _expandHeatmap = !_expandHeatmap),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          child: Text(
+                            _expandHeatmap
+                                ? s.revCollapse
+                                : s.t('展开全部 ${daily.length} 天', 'Expand all ${daily.length} days'),
+                            style: TextStyle(color: t.accent, fontSize: 12.5, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -315,7 +481,7 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: t.statusRedSoft,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: t.statusRed.withValues(alpha: 0.35)),
                 ),
                 child: Column(
@@ -340,41 +506,152 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
               ),
             ],
 
-            // Project distribution
+            // Project Energy Distribution with horizontal progress bar (matches PWA!)
             if (p.effortByProject.isNotEmpty) ...[
               const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: t.bgCardSolid,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: t.hairline),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: t.hairlineSoft),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(s.revEnergy, style: TextStyle(color: t.text2, fontSize: 13, fontWeight: FontWeight.w600)),
-                    const SizedBox(height: 10),
+                    Text(s.revEnergy, style: TextStyle(color: t.text1, fontSize: 13.5, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 12),
                     ...p.effortByProject.map((ps) {
                       final colorKey = projectColorById[ps.projectId] ?? 'slate';
-                      final c = projectColorToFlutter(colorKey);
+                      final c = ps.projectId.isEmpty ? t.statusGray : projectColorToFlutter(colorKey);
                       return Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Row(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Column(
                           children: [
-                            Container(width: 9, height: 9, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                ps.name.isEmpty ? s.none : ps.name,
-                                style: TextStyle(color: t.text1, fontSize: 13.5),
+                            Row(
+                              children: [
+                                Container(width: 7, height: 7, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
+                                const SizedBox(width: 7),
+                                Expanded(
+                                  child: Text(
+                                    ps.name.isEmpty ? s.t('未归类', 'Uncategorized') : ps.name,
+                                    style: TextStyle(color: t.text2, fontSize: 13),
+                                  ),
+                                ),
+                                Text(
+                                  '${ps.count} (${ps.share}%)',
+                                  style: TextStyle(color: t.text3, fontSize: 12, fontWeight: FontWeight.w500),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(3),
+                              child: LinearProgressIndicator(
+                                value: (ps.share / 100.0).clamp(0.0, 1.0),
+                                minHeight: 4,
+                                backgroundColor: t.bgSubtle,
+                                valueColor: AlwaysStoppedAnimation<Color>(c),
                               ),
                             ),
-                            Text(
-                              '${ps.count} (${ps.share}%)',
-                              style: TextStyle(color: t.text3, fontSize: 12.5, fontWeight: FontWeight.w600),
-                            ),
                           ],
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              ),
+            ],
+
+            // Completed Tasks Breakdown Card (matches PWA!)
+            if (p.doneTasks.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: t.bgCardSolid,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: t.hairlineSoft),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(LucideIcons.circleCheck, size: 16, color: t.accent),
+                        const SizedBox(width: 7),
+                        Text(
+                          s.t('已完成待办明细', 'Completed Tasks'),
+                          style: TextStyle(color: t.text1, fontSize: 13.5, fontWeight: FontWeight.w700),
+                        ),
+                        const Spacer(),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: t.accentSoft,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            '${p.doneTasks.length}',
+                            style: TextStyle(color: t.accent, fontSize: 11.5, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    ...p.doneTasks.take(10).map((task) {
+                      final pc = prioColor(task.prio, t);
+                      return InkWell(
+                        onTap: () => showAnchorSheet<void>(
+                          context: context,
+                          builder: (_) => TaskEditorSheet(initialTask: task),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6, right: 8),
+                                child: Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: BoxDecoration(color: pc, shape: BoxShape.circle),
+                                ),
+                              ),
+                              Expanded(
+                                child: Text.rich(
+                                  TextSpan(
+                                    children: [
+                                      TextSpan(
+                                        text: '${task.title}  ',
+                                        style: TextStyle(color: t.text1, fontSize: 13.5, height: 1.45),
+                                      ),
+                                      WidgetSpan(
+                                        alignment: PlaceholderAlignment.middle,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                          decoration: BoxDecoration(
+                                            color: pc.withValues(alpha: 0.16),
+                                            borderRadius: BorderRadius.circular(4),
+                                          ),
+                                          child: Text(
+                                            'P${task.prio}',
+                                            style: TextStyle(color: pc, fontSize: 10, fontWeight: FontWeight.w700),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                _shortMd(task.doneAt),
+                                style: TextStyle(color: t.text3, fontSize: 11.5),
+                              ),
+                            ],
+                          ),
                         ),
                       );
                     }),
@@ -385,49 +662,19 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
           ],
         ),
 
+        // Single clean squircle Copy Markdown icon FAB (matches PWA!)
         Positioned(
           right: 18,
           bottom: 94,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              FloatingActionButton.extended(
-                heroTag: 'fab_review_archive',
-                backgroundColor: t.surface,
-                foregroundColor: t.text1,
-                onPressed: () async {
-                  final target = resolveReviewDocTarget(period, lang: state.uiPrefs.lang);
-                  final relPath = '${target.folderRelPath}/${target.baseTitle}.md';
-                  final exists = state.docsTree.any((e) => e.relPath == relPath);
-                  if (exists) {
-                    final ok = await showAnchorConfirm(
-                      context: context,
-                      title: s.t('覆盖归档文档', 'Overwrite Archive'),
-                      message: s.t('知识库已存在「$relPath」，确认覆盖？', '"$relPath" already exists. Overwrite?'),
-                      confirmLabel: s.confirm,
-                      cancelLabel: s.cancel,
-                    );
-                    if (!ok) return;
-                  }
-                  final md = _generateMarkdown(snap, riskTasks, s);
-                  await notifier.saveDocContent(relPath, md);
-                  notifier.showToast(s.t('已归档至 $relPath', 'Archived to $relPath'));
-                },
-                icon: const Icon(LucideIcons.archive, size: 16),
-                label: Text(s.t('归档', 'Archive'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-              ),
-              const SizedBox(width: 10),
-              FloatingActionButton.extended(
-                heroTag: 'fab_review',
-                onPressed: () async {
-                  final md = _generateMarkdown(snap, riskTasks, s);
-                  await Clipboard.setData(ClipboardData(text: md));
-                  notifier.showToast(s.t('已复制复盘 Markdown 报告', 'Copied Markdown review report'));
-                },
-                icon: const Icon(LucideIcons.copy, size: 17),
-                label: Text(s.revCopyMd, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-              ),
-            ],
+          child: FloatingActionButton(
+            heroTag: 'fab_review',
+            tooltip: s.revCopyMd,
+            onPressed: () async {
+              final md = _generateMarkdown(snap, riskTasks, s);
+              await Clipboard.setData(ClipboardData(text: md));
+              notifier.showToast(s.t('已复制复盘 Markdown 报告', 'Copied Markdown review report'));
+            },
+            child: const Icon(LucideIcons.copy, size: 20),
           ),
         ),
       ],
@@ -435,32 +682,83 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
   }
 }
 
-class _KpiCard extends StatelessWidget {
-  const _KpiCard({required this.label, required this.value, required this.color});
+class _SquareNavBtn extends StatelessWidget {
+  const _SquareNavBtn({required this.icon, required this.onTap});
 
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: Container(
+        width: 34,
+        height: 34,
+        decoration: BoxDecoration(
+          color: t.bgCardSolid,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: t.hairlineSoft),
+        ),
+        child: Icon(icon, size: 17, color: t.text2),
+      ),
+    );
+  }
+}
+
+class _GaugeCol extends StatelessWidget {
+  const _GaugeCol({
+    required this.value,
+    required this.label,
+    required this.color,
+    required this.ratio,
+  });
+
+  final int value;
   final String label;
-  final String value;
   final Color color;
+  final double ratio;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-        decoration: BoxDecoration(
-          color: t.bgCardSolid,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: t.hairline),
-        ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6),
         child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Text(value, style: TextStyle(color: color, fontSize: 20, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 3),
+            Text(
+              '$value',
+              style: TextStyle(color: t.text1, fontSize: 22, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 2),
             Text(label, style: TextStyle(color: t.text3, fontSize: 11.5)),
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(2),
+              child: LinearProgressIndicator(
+                value: ratio.clamp(0.0, 1.0),
+                minHeight: 3,
+                backgroundColor: t.bgSubtle,
+                valueColor: AlwaysStoppedAnimation<Color>(color),
+              ),
+            ),
           ],
         ),
       ),
     );
+  }
+}
+
+class _VertDivider extends StatelessWidget {
+  const _VertDivider({required this.color});
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(width: 0.6, margin: const EdgeInsets.symmetric(vertical: 4), color: color);
   }
 }

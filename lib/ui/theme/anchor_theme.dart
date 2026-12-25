@@ -85,7 +85,7 @@ ThemeData buildAnchorThemeData({
       backgroundColor: tokens.accent,
       foregroundColor: tokens.accentInk,
       elevation: 4,
-      shape: const CircleBorder(),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,

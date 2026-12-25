@@ -136,42 +136,59 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
         titleSpacing: 16,
         title: Row(
           children: [
-            Icon(currentMeta.icon, size: 20, color: t.accent),
-            const SizedBox(width: 8),
+            Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                color: t.accent,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(currentMeta.icon, size: 16, color: t.accentInk),
+            ),
+            const SizedBox(width: 9),
             Text(
               currentMeta.label,
               style: TextStyle(color: t.text1, fontSize: 18, fontWeight: FontWeight.w800),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
             InkWell(
               borderRadius: BorderRadius.circular(14),
               onTap: () => showAnchorSheet<void>(
                 context: context,
                 builder: (_) => const SyncSheet(),
               ),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
-                decoration: BoxDecoration(
-                  color: t.bgSubtle,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: t.hairlineSoft),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 7,
-                      height: 7,
-                      decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+              child: indicator.kind == SyncIndicatorKind.synced
+                  ? Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+                      ),
+                    )
+                  : Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                      decoration: BoxDecoration(
+                        color: t.bgSubtle,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: t.hairlineSoft),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            pillText,
+                            style: TextStyle(color: t.text2, fontSize: 11, fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
                     ),
-                    const SizedBox(width: 5),
-                    Text(
-                      pillText,
-                      style: TextStyle(color: t.text2, fontSize: 11, fontWeight: FontWeight.w600),
-                    ),
-                  ],
-                ),
-              ),
             ),
           ],
         ),
