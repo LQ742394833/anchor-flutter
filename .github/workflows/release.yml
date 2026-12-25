@@ -114,12 +114,19 @@ jobs:
             echo "Gitee mirror secrets not set; skipping."
             exit 0
           fi
-          RELEASE_ID=$(curl -sS -X POST "https://gitee.com/api/v5/repos/${GITEE_REPO}/releases" \
+          CREATE_RESP=$(curl -sS -X POST "https://gitee.com/api/v5/repos/${GITEE_REPO}/releases" \
             -H "Content-Type: application/json" \
-            -d "{\"access_token\":\"${GITEE_TOKEN}\",\"tag_name\":\"${TAG}\",\"name\":\"Anchor Flutter ${TAG}\",\"body\":\"Auto-mirrored from GitHub Actions\",\"target_commitish\":\"main\"}" \
-            | jq -r '.id')
-          if [ -n "$RELEASE_ID" ] && [ "$RELEASE_ID" != "null" ]; then
-            curl -sS -X POST "https://gitee.com/api/v5/repos/${GITEE_REPO}/releases/${RELEASE_ID}/attach_files" \
-              -F "access_token=${GITEE_TOKEN}" \
-              -F "file=@release-dist/anchor-flutter-v${VER}-arm64-v8a.apk"
+            -d "{\"access_token\":\"${GITEE_TOKEN}\",\"tag_name\":\"${TAG}\",\"name\":\"Anchor Flutter ${TAG}\",\"body\":\"Auto-mirrored from GitHub Actions\",\"target_commitish\":\"main\"}")
+          RELEASE_ID=$(echo "$CREATE_RESP" | jq -r '.id // empty')
+          if [ -z "$RELEASE_ID" ]; then
+            echo "Create response: $CREATE_RESP"
+            RELEASE_ID=$(curl -sS "https://gitee.com/api/v5/repos/${GITEE_REPO}/releases/tags/${TAG}?access_token=${GITEE_TOKEN}" | jq -r '.id // empty')
+          fi
+          echo "Gitee release id: ${RELEASE_ID}"
+          if [ -n "$RELEASE_ID" ]; then
+            APK_FILE="release-dist/anchor-flutter-v${VER}-arm64-v8a.apk"
+            UPLOAD_RESP=$(curl -sS -w "\nHTTP_STATUS:%{http_code}" -X POST \
+              "https://gitee.com/api/v5/repos/${GITEE_REPO}/releases/${RELEASE_ID}/attach_files?access_token=${GITEE_TOKEN}" \
+              -F "file=@${APK_FILE}")
+            echo "Gitee attach_files response: $UPLOAD_RESP"
           fi

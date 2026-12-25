@@ -122,12 +122,17 @@ class AppUpdater {
           'https://gitee.com/api/v5/repos/$slug/releases/latest',
         );
         if (resp.data is Map<String, dynamic>) {
-          return parseReleasePayload(
+          final parsed = parseReleasePayload(
             resp.data as Map<String, dynamic>,
             currentVersion: currentVersion,
             source: 'gitee',
             fallbackHtmlUrl: 'https://gitee.com/$slug/releases',
           );
+          // Only use Gitee result when an APK asset is actually attached (or already up-to-date);
+          // otherwise fall back to GitHub Releases so downloadUrl is never empty.
+          if (!parsed.available || parsed.downloadUrl.isNotEmpty) {
+            return parsed;
+          }
         }
       } catch (_) {
         // Fall through to GitHub
