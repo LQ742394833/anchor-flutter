@@ -1,0 +1,85 @@
+{
+  "cases": [
+    {
+      "ymd": "2026-01-01",
+      "expected": {
+        "month": "十一月",
+        "dayNum": 13,
+        "dayLabel": "十三",
+        "shortLabel": "十三",
+        "fullLabel": "十一月十三",
+        "isFirstDay": false
+      }
+    },
+    {
+      "ymd": "2026-02-17",
+      "expected": {
+        "month": "正月",
+        "dayNum": 1,
+        "dayLabel": "初一",
+        "shortLabel": "正月",
+        "fullLabel": "正月初一",
+        "isFirstDay": true
+      }
+    },
+    {
+      "ymd": "2026-05-01",
+      "expected": {
+        "month": "三月",
+        "dayNum": 15,
+        "dayLabel": "十五",
+        "shortLabel": "十五",
+        "fullLabel": "三月十五",
+        "isFirstDay": false
+      }
+    },
+    {
+      "ymd": "2026-06-19",
+      "expected": {
+        "month": "五月",
+        "dayNum": 5,
+        "dayLabel": "初五",
+        "shortLabel": "初五",
+        "fullLabel": "五月初五",
+        "isFirstDay": false
+      }
+    },
+    {
+      "ymd": "2026-10-01",
+      "expected": {
+        "month": "八月",
+        "dayNum": 21,
+        "dayLabel": "廿一",
+        "shortLabel": "廿一",
+        "fullLabel": "八月廿一",
+        "isFirstDay": false
+      }
+    },
+    {
+      "ymd": "2026-12-25",
+      "expected": {
+        "month": "十一月",
+        "dayNum": 17,
+        "dayLabel": "十七",
+        "shortLabel": "十七",
+        "fullLabel": "十一月十七",
+        "isFirstDay": false
+      }
+    },
+    {
+      "ymd": "2025-07-25",
+      "expected": {
+        "month": "闰六月",
+        "dayNum": 1,
+        "dayLabel": "初一",
+        "shortLabel": "闰六月",
+        "fullLabel": "闰六月初一",
+        "isFirstDay": true
+      }
+    },
+    {
+      "ymd": "invalid",
+      "expected": null
+    }
+  ]
+}

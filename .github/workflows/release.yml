@@ -1,0 +1,113 @@
+name: Release (Android Signed APK + GitHub/Gitee Release)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release version tag (e.g. v1.0.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  release-android:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Resolve version metadata
+        id: meta
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          fi
+          VER="${TAG#v}"
+          BUILD_NUM="${{ github.run_number }}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "build_number=${BUILD_NUM}" >> "$GITHUB_OUTPUT"
+
+      - name: Decode Android Release Keystore (if Secrets configured)
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > android/app/upload-keystore.jks
+          cat <<EOF > android/key.properties
+          storePassword=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          keyPassword=${{ secrets.ANDROID_KEY_PASSWORD }}
+          keyAlias=${{ secrets.ANDROID_KEY_ALIAS }}
+          storeFile=upload-keystore.jks
+          EOF
+
+      - run: flutter pub get
+
+      - name: Build Android arm64-v8a Release APK
+        run: |
+          flutter build apk --release \
+            --target-platform android-arm64 \
+            --split-per-abi \
+            --build-name="${{ steps.meta.outputs.version }}" \
+            --build-number="${{ steps.meta.outputs.build_number }}" \
+            --dart-define=APP_VERSION="${{ steps.meta.outputs.version }}" \
+            --dart-define=UPDATE_GITHUB_REPO="${{ github.repository }}" \
+            --dart-define=UPDATE_GITEE_REPO="${{ secrets.GITEE_RELEASE_REPO }}"
+
+      - name: Package APK & SHA-256
+        run: |
+          mkdir -p release-dist
+          APK_NAME="anchor-flutter-v${{ steps.meta.outputs.version }}-arm64-v8a.apk"
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "release-dist/${APK_NAME}"
+          (cd release-dist && sha256sum "${APK_NAME}" > "${APK_NAME}.sha256")
+          ls -lh release-dist
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "Anchor Flutter ${{ steps.meta.outputs.tag }}"
+          generate_release_notes: true
+          files: release-dist/*
+
+      - name: Mirror Release to Gitee (Optional — for China direct download)
+        if: ${{ secrets.GITEE_RELEASE_REPO != '' && secrets.GITEE_TOKEN != '' }}
+        env:
+          GITEE_REPO: ${{ secrets.GITEE_RELEASE_REPO }}
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VER: ${{ steps.meta.outputs.version }}
+        run: |
+          RELEASE_ID=$(curl -sS -X POST "https://gitee.com/api/v5/repos/${GITEE_REPO}/releases" \
+            -H "Content-Type: application/json" \
+            -d "{\"access_token\":\"${GITEE_TOKEN}\",\"tag_name\":\"${TAG}\",\"name\":\"Anchor Flutter ${TAG}\",\"body\":\"Auto-mirrored from GitHub Actions\",\"target_commitish\":\"main\"}" \
+            | jq -r '.id')
+          if [ -n "$RELEASE_ID" ] && [ "$RELEASE_ID" != "null" ]; then
+            curl -sS -X POST "https://gitee.com/api/v5/repos/${GITEE_REPO}/releases/${RELEASE_ID}/attach_files" \
+              -F "access_token=${GITEE_TOKEN}" \
+              -F "file=@release-dist/anchor-flutter-v${VER}-arm64-v8a.apk"
+          fi

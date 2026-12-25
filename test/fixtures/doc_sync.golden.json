@@ -1,0 +1,81 @@
+{
+  "manageablePaths": [
+    {
+      "relPath": "a.md",
+      "manageable": true
+    },
+    {
+      "relPath": "dir/b.MARKDOWN",
+      "manageable": true
+    },
+    {
+      "relPath": "c.pdf",
+      "manageable": true
+    },
+    {
+      "relPath": "d.html",
+      "manageable": true
+    },
+    {
+      "relPath": "e.htm",
+      "manageable": true
+    },
+    {
+      "relPath": "meta.json",
+      "manageable": false
+    },
+    {
+      "relPath": "dir/.keep",
+      "manageable": false
+    },
+    {
+      "relPath": "img.png",
+      "manageable": false
+    }
+  ],
+  "conflictCopies": [
+    {
+      "docRelPath": "方案/离线同步.md",
+      "stamp": "20261225-093005",
+      "existing": [],
+      "expected": "方案/离线同步.conflict-20261225-093005.md"
+    },
+    {
+      "docRelPath": "方案/离线同步.md",
+      "stamp": "20261225-093005",
+      "existing": [
+        "方案/离线同步.conflict-20261225-093005.md"
+      ],
+      "expected": "方案/离线同步.conflict-20261225-093005-2.md"
+    }
+  ],
+  "attachmentLinks": [
+    {
+      "docRelPath": "note.md",
+      "attachmentRelPath": "attachments/a.png",
+      "expected": "../attachments/a.png"
+    },
+    {
+      "docRelPath": "a/b/note.md",
+      "attachmentRelPath": "attachments/a.png",
+      "expected": "../../../attachments/a.png"
+    }
+  ],
+  "resolveAssetPaths": [
+    {
+      "docRelPath": "a/b/note.md",
+      "rawSrc": "../../../attachments/x.png",
+      "expected": "attachments/x.png"
+    },
+    {
+      "docRelPath": "a/note.md",
+      "rawSrc": "./pic.png",
+      "expected": "a/pic.png"
+    },
+    {
+      "docRelPath": "a/note.md",
+      "rawSrc": "https://example.com/a.png",
+      "expected": null
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+import 'package:anchor_mobile/services/app_updater.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  group('AppUpdater pure helpers', () {
+    test('isNewerSemver compares major/minor/patch accurately', () {
+      expect(isNewerSemver('v1.0.1', '1.0.0'), isTrue);
+      expect(isNewerSemver('1.2.0', '1.1.9'), isTrue);
+      expect(isNewerSemver('2.0.0', '1.9.9'), isTrue);
+      expect(isNewerSemver('1.0.0', '1.0.0'), isFalse);
+      expect(isNewerSemver('0.9.9', '1.0.0'), isFalse);
+    });
+
+    test('parseReleasePayload prefers arm64 APK asset', () {
+      final res = parseReleasePayload(
+        <String, dynamic>{
+          'tag_name': 'v1.1.0',
+          'body': 'Added online updater',
+          'html_url': 'https://github.com/u/r/releases/tag/v1.1.0',
+          'assets': [
+            {
+              'name': 'anchor-flutter-v1.1.0-armeabi-v7a.apk',
+              'browser_download_url': 'https://example.com/v7a.apk',
+            },
+            {
+              'name': 'anchor-flutter-v1.1.0-arm64-v8a.apk',
+              'browser_download_url': 'https://example.com/arm64.apk',
+            },
+          ],
+        },
+        currentVersion: '1.0.0',
+        source: 'github',
+        fallbackHtmlUrl: 'https://github.com/u/r/releases/latest',
+      );
+      expect(res.available, isTrue);
+      expect(res.latestVersion, '1.1.0');
+      expect(res.downloadUrl, 'https://example.com/arm64.apk');
+      expect(res.source, 'github');
+    });
+  });
+}

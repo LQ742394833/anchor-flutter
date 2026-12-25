@@ -1,0 +1,396 @@
+{
+  "schemaVersion": 1,
+  "mergeWorkspacesCase": {
+    "nowTs": 1766620800000,
+    "local": {
+      "meta": {
+        "schemaVersion": 1,
+        "lastOpenDate": "2026-12-25",
+        "hasSample": false,
+        "lastExportAt": 1000,
+        "docOrder": {
+          "": [
+            "a.md",
+            "b.md"
+          ]
+        },
+        "docOrderUpdatedAt": 2000
+      },
+      "tasks": [
+        {
+          "id": "t-local-newer",
+          "title": "Local Newer",
+          "note": "",
+          "prio": 1,
+          "status": "doing",
+          "due": "2026-12-25",
+          "done": false,
+          "doneAt": null,
+          "projectId": "p1",
+          "rolls": 0,
+          "carriedDate": null,
+          "attachments": [],
+          "createdAt": 100,
+          "updatedAt": 5000
+        },
+        {
+          "id": "t-tie",
+          "title": "Local Tie Wins",
+          "note": "",
+          "prio": 2,
+          "status": "todo",
+          "due": "2026-12-25",
+          "done": false,
+          "doneAt": null,
+          "projectId": "",
+          "rolls": 0,
+          "carriedDate": null,
+          "attachments": [],
+          "createdAt": 100,
+          "updatedAt": 3000
+        },
+        {
+          "id": "t-tombstone-fresh",
+          "title": "Deleted 1d ago",
+          "note": "",
+          "prio": 2,
+          "status": "todo",
+          "due": "",
+          "done": false,
+          "doneAt": null,
+          "projectId": "",
+          "rolls": 0,
+          "carriedDate": null,
+          "attachments": [],
+          "createdAt": 100,
+          "updatedAt": 1766534400000,
+          "deletedAt": 1766534400000
+        },
+        {
+          "id": "t-tombstone-expired",
+          "title": "Deleted 4d ago",
+          "note": "",
+          "prio": 2,
+          "status": "todo",
+          "due": "",
+          "done": false,
+          "doneAt": null,
+          "projectId": "",
+          "rolls": 0,
+          "carriedDate": null,
+          "attachments": [],
+          "createdAt": 100,
+          "updatedAt": 1766275200000,
+          "deletedAt": 1766275200000
+        }
+      ],
+      "projects": [
+        {
+          "id": "p1",
+          "name": "Core",
+          "color": "blue",
+          "createdAt": 100,
+          "updatedAt": 200
+        }
+      ],
+      "notes": [
+        {
+          "id": "n1",
+          "text": "Note 1",
+          "tags": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g"
+          ],
+          "attachments": [],
+          "createdAt": 100,
+          "updatedAt": 200
+        }
+      ],
+      "stickies": []
+    },
+    "remote": {
+      "meta": {
+        "schemaVersion": 1,
+        "lastOpenDate": "2026-12-24",
+        "hasSample": true,
+        "lastExportAt": 2000,
+        "docOrder": {
+          "": [
+            "b.md",
+            "a.md"
+          ],
+          "sub": [
+            "x.md"
+          ]
+        },
+        "docOrderUpdatedAt": 1500
+      },
+      "tasks": [
+        {
+          "id": "t-local-newer",
+          "title": "Remote Older",
+          "note": "",
+          "prio": 3,
+          "status": "todo",
+          "due": "2026-12-25",
+          "done": false,
+          "doneAt": null,
+          "projectId": "p1",
+          "rolls": 0,
+          "carriedDate": null,
+          "attachments": [],
+          "createdAt": 100,
+          "updatedAt": 4000
+        },
+        {
+          "id": "t-tie",
+          "title": "Remote Tie Loses",
+          "note": "",
+          "prio": 2,
+          "status": "todo",
+          "due": "2026-12-25",
+          "done": false,
+          "doneAt": null,
+          "projectId": "",
+          "rolls": 0,
+          "carriedDate": null,
+          "attachments": [],
+          "createdAt": 100,
+          "updatedAt": 3000
+        },
+        {
+          "id": "t-remote-newer",
+          "title": "Remote Wins",
+          "note": "from pc",
+          "prio": 1,
+          "status": "done",
+          "due": "2026-12-24",
+          "done": true,
+          "doneAt": 6000,
+          "projectId": "p-missing",
+          "rolls": 1,
+          "carriedDate": null,
+          "attachments": [],
+          "createdAt": 100,
+          "updatedAt": 6000
+        }
+      ],
+      "projects": [
+        {
+          "id": "p1",
+          "name": "Core Updated",
+          "color": "green",
+          "createdAt": 100,
+          "updatedAt": 300
+        }
+      ],
+      "notes": [],
+      "stickies": []
+    },
+    "expected": {
+      "meta": {
+        "schemaVersion": 1,
+        "lastOpenDate": "2026-12-25",
+        "hasSample": false,
+        "lastExportAt": 2000,
+        "docOrder": {
+          "": [
+            "a.md",
+            "b.md"
+          ],
+          "sub": [
+            "x.md"
+          ]
+        },
+        "docOrderUpdatedAt": 2000
+      },
+      "tasks": [
+        {
+          "id": "t-local-newer",
+          "title": "Local Newer",
+          "note": "",
+          "prio": 1,
+          "status": "doing",
+          "due": "2026-12-25",
+          "done": false,
+          "doneAt": null,
+          "projectId": "p1",
+          "rolls": 0,
+          "carriedDate": null,
+          "attachments": [],
+          "createdAt": 100,
+          "updatedAt": 5000
+        },
+        {
+          "id": "t-tie",
+          "title": "Local Tie Wins",
+          "note": "",
+          "prio": 2,
+          "status": "todo",
+          "due": "2026-12-25",
+          "done": false,
+          "doneAt": null,
+          "projectId": "",
+          "rolls": 0,
+          "carriedDate": null,
+          "attachments": [],
+          "createdAt": 100,
+          "updatedAt": 3000
+        },
+        {
+          "id": "t-remote-newer",
+          "title": "Remote Wins",
+          "note": "from pc",
+          "prio": 1,
+          "status": "done",
+          "due": "2026-12-24",
+          "done": true,
+          "doneAt": 6000,
+          "projectId": "",
+          "rolls": 1,
+          "carriedDate": null,
+          "attachments": [],
+          "createdAt": 100,
+          "updatedAt": 6000
+        },
+        {
+          "id": "t-tombstone-fresh",
+          "title": "Deleted 1d ago",
+          "note": "",
+          "prio": 2,
+          "status": "todo",
+          "due": "",
+          "done": false,
+          "doneAt": null,
+          "projectId": "",
+          "rolls": 0,
+          "carriedDate": null,
+          "attachments": [],
+          "createdAt": 100,
+          "updatedAt": 1766534400000,
+          "deletedAt": 1766534400000
+        }
+      ],
+      "projects": [
+        {
+          "id": "p1",
+          "name": "Core Updated",
+          "color": "green",
+          "createdAt": 100,
+          "updatedAt": 300
+        }
+      ],
+      "notes": [
+        {
+          "id": "n1",
+          "text": "Note 1",
+          "tags": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f"
+          ],
+          "attachments": [],
+          "createdAt": 100,
+          "updatedAt": 200
+        }
+      ],
+      "stickies": []
+    }
+  },
+  "normalizeTaskCases": [
+    {
+      "name": "swapped_startDate_and_due",
+      "input": {
+        "id": "nt1",
+        "title": "Swap",
+        "note": "",
+        "prio": 99,
+        "status": "invalid",
+        "due": "2026-12-20",
+        "startDate": "2026-12-25",
+        "startTime": "09:30",
+        "endTime": "08:00",
+        "done": true,
+        "doneAt": null,
+        "projectId": "missing",
+        "rolls": null,
+        "carriedDate": null,
+        "attachments": [],
+        "createdAt": 100,
+        "updatedAt": 200
+      },
+      "activeProjIds": [
+        "p1"
+      ],
+      "expected": {
+        "id": "nt1",
+        "title": "Swap",
+        "note": "",
+        "prio": 2,
+        "status": "done",
+        "due": "2026-12-25",
+        "startDate": "2026-12-20",
+        "startTime": "09:30",
+        "done": true,
+        "doneAt": 200,
+        "projectId": "",
+        "rolls": 0,
+        "carriedDate": null,
+        "attachments": [],
+        "createdAt": 100,
+        "updatedAt": 200
+      }
+    },
+    {
+      "name": "same_startDate_and_due_clears_startDate",
+      "input": {
+        "id": "nt2",
+        "title": "Same",
+        "note": "",
+        "prio": 2,
+        "status": "doing",
+        "due": "2026-12-25",
+        "startDate": "2026-12-25",
+        "startTime": "09:00",
+        "endTime": "10:30",
+        "done": false,
+        "doneAt": 999,
+        "projectId": "p1",
+        "rolls": 2,
+        "carriedDate": "2026-12-24",
+        "attachments": [],
+        "createdAt": 100,
+        "updatedAt": 200
+      },
+      "activeProjIds": [
+        "p1"
+      ],
+      "expected": {
+        "id": "nt2",
+        "title": "Same",
+        "note": "",
+        "prio": 2,
+        "status": "doing",
+        "due": "2026-12-25",
+        "startTime": "09:00",
+        "endTime": "10:30",
+        "done": false,
+        "doneAt": null,
+        "projectId": "p1",
+        "rolls": 2,
+        "carriedDate": "2026-12-24",
+        "attachments": [],
+        "createdAt": 100,
+        "updatedAt": 200
+      }
+    }
+  ]
+}

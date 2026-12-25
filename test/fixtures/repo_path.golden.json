@@ -1,0 +1,85 @@
+{
+  "cases": [
+    {
+      "input": "owner/repo",
+      "provider": "gitee",
+      "normalized": "owner/repo",
+      "ok": true,
+      "parsed": {
+        "owner": "owner",
+        "repo": "repo"
+      }
+    },
+    {
+      "input": "https://gitee.com/owner/repo.git",
+      "provider": "gitee",
+      "normalized": "owner/repo",
+      "ok": true,
+      "parsed": {
+        "owner": "owner",
+        "repo": "repo"
+      }
+    },
+    {
+      "input": "git@gitee.com:owner/repo.git",
+      "provider": "gitee",
+      "normalized": "owner/repo",
+      "ok": true,
+      "parsed": {
+        "owner": "owner",
+        "repo": "repo"
+      }
+    },
+    {
+      "input": "https://github.com/owner/repo",
+      "provider": "gitee",
+      "normalized": "https://github.com/owner/repo",
+      "ok": false,
+      "errorCode": "config"
+    },
+    {
+      "input": "https://github.com/alice/anchor-data/",
+      "provider": "github",
+      "normalized": "alice/anchor-data",
+      "ok": true,
+      "parsed": {
+        "owner": "alice",
+        "repo": "anchor-data"
+      }
+    },
+    {
+      "input": "group/sub/anchor-data",
+      "provider": "gitlab",
+      "normalized": "group/sub/anchor-data",
+      "ok": true,
+      "parsed": {
+        "owner": "group/sub",
+        "repo": "anchor-data"
+      }
+    },
+    {
+      "input": "https://gitlab.com/group/sub/sub2/repo.git",
+      "provider": "gitlab",
+      "normalized": "group/sub/sub2/repo",
+      "ok": true,
+      "parsed": {
+        "owner": "group/sub/sub2",
+        "repo": "repo"
+      }
+    },
+    {
+      "input": "invalid-single",
+      "provider": "github",
+      "normalized": "invalid-single",
+      "ok": false,
+      "errorCode": "config"
+    },
+    {
+      "input": "a/b/c",
+      "provider": "github",
+      "normalized": "a/b/c",
+      "ok": false,
+      "errorCode": "config"
+    }
+  ]
+}

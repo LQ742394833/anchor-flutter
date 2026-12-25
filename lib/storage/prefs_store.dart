@@ -1,0 +1,186 @@
+import 'package:anchor_mobile/sync/repo_path.dart';
+import 'package:anchor_mobile/sync/sync_engine.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+enum AnchorTab { tasks, schedule, knowledge, notes, review }
+
+class UiPrefs {
+  const UiPrefs({
+    this.themeMode = 'dark', // 'system' | 'light' | 'dark'
+    this.skinId = 'frost-night',
+    this.accentId = 'green',
+    this.fontScale = 'md', // 'sm' | 'md' | 'lg' | 'xl'
+    this.lang = 'zh', // 'zh' | 'en'
+    this.activeTab = AnchorTab.knowledge,
+    this.compactWeek = false,
+    this.tasksViewMode = 'list', // 'list' | 'status' | 'project'
+    this.remindersEnabled = false,
+    this.recentSearches = const <String>[],
+  });
+
+  final String themeMode;
+  final String skinId;
+  final String accentId;
+  final String fontScale;
+  final String lang;
+  final AnchorTab activeTab;
+  final bool compactWeek;
+  final String tasksViewMode;
+  final bool remindersEnabled;
+  final List<String> recentSearches;
+
+  double get textScaleFactor => switch (fontScale) {
+        'sm' => 0.92,
+        'lg' => 1.08,
+        'xl' => 1.18,
+        _ => 1.0,
+      };
+
+  UiPrefs copyWith({
+    String? themeMode,
+    String? skinId,
+    String? accentId,
+    String? fontScale,
+    String? lang,
+    AnchorTab? activeTab,
+    bool? compactWeek,
+    String? tasksViewMode,
+    bool? remindersEnabled,
+    List<String>? recentSearches,
+  }) {
+    return UiPrefs(
+      themeMode: themeMode ?? this.themeMode,
+      skinId: skinId ?? this.skinId,
+      accentId: accentId ?? this.accentId,
+      fontScale: fontScale ?? this.fontScale,
+      lang: lang ?? this.lang,
+      activeTab: activeTab ?? this.activeTab,
+      compactWeek: compactWeek ?? this.compactWeek,
+      tasksViewMode: tasksViewMode ?? this.tasksViewMode,
+      remindersEnabled: remindersEnabled ?? this.remindersEnabled,
+      recentSearches: recentSearches ?? this.recentSearches,
+    );
+  }
+}
+
+/// Persists UI preferences in SharedPreferences and stores `SyncConfig.token`
+/// exclusively in [FlutterSecureStorage] (never plaintext SharedPreferences).
+class PrefsStore {
+  PrefsStore({FlutterSecureStorage? secureStorage})
+      : _secureStorage = secureStorage ?? const FlutterSecureStorage();
+
+  final FlutterSecureStorage _secureStorage;
+
+  static const _kThemeMode = 'anchor_ui_theme_mode';
+  static const _kSkinId = 'anchor_ui_skin_id';
+  static const _kAccentId = 'anchor_ui_accent_id';
+  static const _kFontScale = 'anchor_ui_font_scale';
+  static const _kLang = 'anchor_ui_lang';
+  static const _kActiveTab = 'anchor_ui_active_tab';
+  static const _kCompactWeek = 'anchor_ui_compact_week';
+  static const _kTasksViewMode = 'anchor_ui_tasks_view_mode';
+  static const _kRemindersEnabled = 'anchor_ui_reminders_enabled';
+  static const _kRecentSearches = 'anchor_ui_recent_searches';
+
+  static const _kSyncProvider = 'anchor_sync_provider';
+  static const _kSyncRepo = 'anchor_sync_repo';
+  static const _kSyncBranch = 'anchor_sync_branch';
+  static const _kSyncAutoPull = 'anchor_sync_auto_pull';
+  static const _kSyncAutoPush = 'anchor_sync_auto_push';
+  static const _kSyncTokenSecure = 'anchor_sync_token_v1';
+
+  Future<UiPrefs> loadUiPrefs() async {
+    final prefs = await SharedPreferences.getInstance();
+    final tabName = prefs.getString(_kActiveTab);
+    final activeTab = AnchorTab.values.firstWhere(
+      (t) => t.name == tabName,
+      orElse: () => AnchorTab.knowledge,
+    );
+    return UiPrefs(
+      themeMode: prefs.getString(_kThemeMode) ?? 'dark',
+      skinId: prefs.getString(_kSkinId) ?? 'frost-night',
+      accentId: prefs.getString(_kAccentId) ?? 'green',
+      fontScale: prefs.getString(_kFontScale) ?? 'md',
+      lang: prefs.getString(_kLang) ?? 'zh',
+      activeTab: activeTab,
+      compactWeek: prefs.getBool(_kCompactWeek) ?? false,
+      tasksViewMode: prefs.getString(_kTasksViewMode) ?? 'list',
+      remindersEnabled: prefs.getBool(_kRemindersEnabled) ?? false,
+      recentSearches: prefs.getStringList(_kRecentSearches) ?? const <String>[],
+    );
+  }
+
+  Future<void> saveUiPrefs(UiPrefs ui) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kThemeMode, ui.themeMode);
+    await prefs.setString(_kSkinId, ui.skinId);
+    await prefs.setString(_kAccentId, ui.accentId);
+    await prefs.setString(_kFontScale, ui.fontScale);
+    await prefs.setString(_kLang, ui.lang);
+    await prefs.setString(_kActiveTab, ui.activeTab.name);
+    await prefs.setBool(_kCompactWeek, ui.compactWeek);
+    await prefs.setString(_kTasksViewMode, ui.tasksViewMode);
+    await prefs.setBool(_kRemindersEnabled, ui.remindersEnabled);
+    await prefs.setStringList(_kRecentSearches, ui.recentSearches.take(8).toList());
+  }
+
+  Future<SyncConfig> loadSyncConfig() async {
+    final prefs = await SharedPreferences.getInstance();
+    final providerRaw = prefs.getString(_kSyncProvider) ?? 'gitee';
+    final provider = SyncProvider.values.firstWhere(
+      (p) => p.name == providerRaw,
+      orElse: () => SyncProvider.gitee,
+    );
+    String token = '';
+    try {
+      token = await _secureStorage.read(key: _kSyncTokenSecure) ?? '';
+    } catch (_) {
+      token = '';
+    }
+    return SyncConfig(
+      provider: provider,
+      repo: prefs.getString(_kSyncRepo) ?? '',
+      branch: prefs.getString(_kSyncBranch) ?? 'main',
+      token: token,
+      autoPull: prefs.getBool(_kSyncAutoPull) ?? true,
+      autoPush: prefs.getBool(_kSyncAutoPush) ?? false,
+    );
+  }
+
+  Future<void> saveSyncConfig(SyncConfig config) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kSyncProvider, config.provider.name);
+    await prefs.setString(_kSyncRepo, config.repo.trim());
+    await prefs.setString(
+      _kSyncBranch,
+      config.branch.trim().isEmpty ? 'main' : config.branch.trim(),
+    );
+    await prefs.setBool(_kSyncAutoPull, config.autoPull);
+    await prefs.setBool(_kSyncAutoPush, config.autoPush);
+    try {
+      if (config.token.trim().isEmpty) {
+        await _secureStorage.delete(key: _kSyncTokenSecure);
+      } else {
+        await _secureStorage.write(
+          key: _kSyncTokenSecure,
+          value: config.token.trim(),
+        );
+      }
+    } catch (_) {
+      // Ignore secure storage error in headless test environments.
+    }
+  }
+
+  Future<void> clearSyncConfig() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kSyncProvider);
+    await prefs.remove(_kSyncRepo);
+    await prefs.remove(_kSyncBranch);
+    await prefs.remove(_kSyncAutoPull);
+    await prefs.remove(_kSyncAutoPush);
+    try {
+      await _secureStorage.delete(key: _kSyncTokenSecure);
+    } catch (_) {}
+  }
+}

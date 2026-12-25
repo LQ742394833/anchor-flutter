@@ -1,0 +1,1173 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:anchor_mobile/domain/date.dart';
+import 'package:anchor_mobile/domain/doc_move.dart';
+import 'package:anchor_mobile/domain/doc_sync.dart';
+import 'package:anchor_mobile/domain/docs.dart';
+import 'package:anchor_mobile/domain/merge.dart';
+import 'package:anchor_mobile/domain/types.dart';
+import 'package:anchor_mobile/l10n/strings.dart';
+import 'package:anchor_mobile/services/reminder_service.dart';
+import 'package:anchor_mobile/storage/local_storage.dart';
+import 'package:anchor_mobile/storage/prefs_store.dart';
+import 'package:anchor_mobile/store/workbench_state.dart';
+import 'package:anchor_mobile/sync/remote_client.dart';
+import 'package:anchor_mobile/sync/repo_path.dart';
+import 'package:anchor_mobile/sync/sync_engine.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+const int kAutoPullIntervalMs = 5 * 60 * 1000;
+const Duration kAutoPushDebounce = Duration(milliseconds: 2500);
+
+final localStorageProvider = Provider<LocalFileStorageAdapter>(
+  (_) => LocalFileStorageAdapter(),
+);
+
+final prefsStoreProvider = Provider<PrefsStore>((_) => PrefsStore());
+
+final workbenchProvider =
+    NotifierProvider<WorkbenchNotifier, WorkbenchState>(WorkbenchNotifier.new);
+
+class WorkbenchNotifier extends Notifier<WorkbenchState> {
+  Timer? _pushDebounceTimer;
+  Timer? _toastTimer;
+  StreamSubscription<List<ConnectivityResult>>? _connSub;
+  int _toastSeq = 0;
+  int _lastAutoPullAt = 0;
+
+  LocalFileStorageAdapter get _storage => ref.read(localStorageProvider);
+  PrefsStore get _prefs => ref.read(prefsStoreProvider);
+  AnchorStrings get _s => AnchorStrings(state.uiPrefs.lang);
+
+  @override
+  WorkbenchState build() {
+    ref.onDispose(() {
+      _pushDebounceTimer?.cancel();
+      _toastTimer?.cancel();
+      _connSub?.cancel();
+    });
+    return WorkbenchState.initial();
+  }
+
+  Future<void> init() async {
+    if (state.initialized) return;
+    final uiPrefs = await _prefs.loadUiPrefs();
+    final syncConfig = await _prefs.loadSyncConfig();
+    final workspace = await _storage.loadWorkspace();
+    final syncState = await _storage.loadSyncState();
+    final docsTree = await _storage.loadDocsTree();
+    final pinnedDocs = await _storage.loadPinnedDocs();
+
+    state = state.copyWith(
+      initialized: true,
+      today: todayStr(),
+      uiPrefs: uiPrefs,
+      syncConfig: syncConfig,
+      workspace: workspace,
+      syncState: syncState,
+      docsTree: docsTree,
+      pinnedDocs: pinnedDocs,
+    );
+
+    _listenConnectivity();
+
+    if (syncConfig.isConfigured && syncConfig.autoPull) {
+      unawaited(maybeAutoPull());
+    }
+  }
+
+  void _listenConnectivity() {
+    try {
+      _connSub?.cancel();
+      _connSub = Connectivity().onConnectivityChanged.listen((results) {
+        final online = results.any((r) => r != ConnectivityResult.none);
+        if (online && state.syncConfig.isConfigured) {
+          if (state.syncState.dirty && state.syncConfig.autoPush) {
+            _scheduleAutoPush();
+          } else if (state.syncConfig.autoPull) {
+            unawaited(maybeAutoPull());
+          }
+        }
+      });
+    } catch (_) {
+      // Headless / test environment without platform channel.
+    }
+  }
+
+  void refreshToday() {
+    final nowDay = todayStr();
+    if (nowDay != state.today) {
+      state = state.copyWith(today: nowDay);
+    }
+  }
+
+  Future<void> onAppResumed() async {
+    refreshToday();
+    if (state.syncConfig.isConfigured && state.syncConfig.autoPull) {
+      await maybeAutoPull();
+    }
+  }
+
+  Future<void> maybeAutoPull() async {
+    if (state.syncing || !state.syncConfig.isConfigured) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now - _lastAutoPullAt < kAutoPullIntervalMs) return;
+    _lastAutoPullAt = now;
+    await syncNow(silent: true);
+  }
+
+  void _scheduleAutoPush() {
+    if (!state.syncConfig.isConfigured || !state.syncConfig.autoPush) return;
+    _pushDebounceTimer?.cancel();
+    _pushDebounceTimer = Timer(kAutoPushDebounce, () {
+      if (!state.syncing) {
+        unawaited(syncNow(silent: true));
+      }
+    });
+  }
+
+  // ── Toast ──────────────────────────────────────────────────────────────────
+
+  void showToast(
+    String text, {
+    bool isError = false,
+    String? actionLabel,
+    void Function()? onAction,
+    Duration duration = const Duration(seconds: 4),
+  }) {
+    _toastTimer?.cancel();
+    final id = ++_toastSeq;
+    state = state.copyWith(
+      toast: ToastMessage(
+        id: id,
+        text: text,
+        isError: isError,
+        actionLabel: actionLabel,
+        onAction: onAction,
+      ),
+    );
+    _toastTimer = Timer(duration, () {
+      if (state.toast?.id == id) {
+        state = state.copyWith(toast: null);
+      }
+    });
+  }
+
+  void dismissToast() {
+    _toastTimer?.cancel();
+    state = state.copyWith(toast: null);
+  }
+
+  // ── UI Preferences ─────────────────────────────────────────────────────────
+
+  Future<void> updateUiPrefs(UiPrefs Function(UiPrefs) updater) async {
+    final next = updater(state.uiPrefs);
+    state = state.copyWith(uiPrefs: next);
+    await _prefs.saveUiPrefs(next);
+  }
+
+  // ── Sync Config & Operations ───────────────────────────────────────────────
+
+  Future<void> saveSyncConfig(SyncConfig config) async {
+    state = state.copyWith(syncConfig: config, lastSyncError: null);
+    await _prefs.saveSyncConfig(config);
+  }
+
+  Future<String> testConnection(SyncConfig config) async {
+    final client = createRemoteClient(config);
+    final branch = config.branch.trim().isEmpty ? 'main' : config.branch.trim();
+    final info = await client.getBranch(branch);
+    final entries = await client.getTree(info.sha);
+    final docCount = entries.where((e) => e.path.startsWith('docs/')).length;
+    final shortSha = info.sha.substring(0, info.sha.length >= 7 ? 7 : info.sha.length);
+    return _s.t(
+      '连接成功 · HEAD $shortSha · 仓库文件 ${entries.length}（文档 $docCount）',
+      'Connected · HEAD $shortSha · ${entries.length} files ($docCount docs)',
+    );
+  }
+
+  Future<bool> syncNow({bool silent = false}) async {
+    if (state.syncing) return false;
+    if (!state.syncConfig.isConfigured) {
+      if (!silent) {
+        showToast(_s.t('请先配置 Git 同步仓库与令牌', 'Please configure Git sync first'), isError: true);
+      }
+      return false;
+    }
+
+    state = state.copyWith(syncing: true, lastSyncError: null);
+    try {
+      final result = await runSync(
+        config: state.syncConfig,
+        storage: _storage,
+      );
+      _lastAutoPullAt = DateTime.now().millisecondsSinceEpoch;
+      state = state.copyWith(
+        syncing: false,
+        workspace: result.workspace,
+        syncState: result.syncState,
+        docsTree: result.docsTree,
+        lastSyncError: null,
+      );
+      if (!silent) {
+        final conflictHint = result.conflicts.isNotEmpty
+            ? _s.t('（冲突副本 ${result.conflicts.length}）', ' (${result.conflicts.length} conflicts)')
+            : '';
+        showToast(
+          _s.t(
+            '同步完成 · 拉取 ${result.pulled.length} · 推送 ${result.pushed.length}$conflictHint',
+            'Synced · pulled ${result.pulled.length} · pushed ${result.pushed.length}$conflictHint',
+          ),
+        );
+      }
+      return true;
+    } catch (e) {
+      final msg = e is SyncError ? e.message : redactTokenInUrl(e.toString());
+      state = state.copyWith(syncing: false, lastSyncError: msg);
+      if (!silent) {
+        showToast(msg, isError: true);
+      }
+      return false;
+    }
+  }
+
+  Future<void> clearLocalData() async {
+    _pushDebounceTimer?.cancel();
+    await _storage.clearAllData();
+    state = state.copyWith(
+      workspace: createEmptyWorkspace(),
+      syncState: const SyncState(),
+      docsTree: const <DocEntry>[],
+      pinnedDocs: const <String>[],
+      lastSyncError: null,
+    );
+    showToast(_s.t('已清空本地缓存与工作区', 'Local cache and workspace cleared'));
+  }
+
+  // ── Internal Persistence Helpers ───────────────────────────────────────────
+
+  Future<void> _commitWorkspace(WorkspaceData next, {required String shard}) async {
+    final dirtyShards = <String>{...state.syncState.dirtyShards, shard}.toList();
+    final nextSync = SyncState(
+      lastSyncAt: state.syncState.lastSyncAt,
+      lastSyncedShas: state.syncState.lastSyncedShas,
+      docsBaseShas: state.syncState.docsBaseShas,
+      assetShas: state.syncState.assetShas,
+      docUpdatedAt: state.syncState.docUpdatedAt,
+      dirty: true,
+      dirtyShards: dirtyShards,
+      dirtyDocs: state.syncState.dirtyDocs,
+      pendingDeletes: state.syncState.pendingDeletes,
+      linkIndex: state.syncState.linkIndex,
+      pendingLinkCheck: state.syncState.pendingLinkCheck,
+      lastHeadSha: state.syncState.lastHeadSha,
+    );
+    state = state.copyWith(workspace: next, syncState: nextSync);
+    await _storage.saveWorkspace(next);
+    await _storage.saveSyncState(nextSync);
+    if (shard == 'tasks.json' && state.uiPrefs.remindersEnabled) {
+      unawaited(ReminderService.instance.rescheduleAll(next.tasks, enabled: true));
+    }
+    _scheduleAutoPush();
+  }
+
+  // ── Task CRUD ──────────────────────────────────────────────────────────────
+
+  Future<void> saveTask({
+    String? id,
+    required String title,
+    String note = '',
+    int prio = 2,
+    String status = 'todo',
+    String due = '',
+    String projectId = '',
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final done = status == 'done';
+    final tasks = List<Task>.from(state.workspace.tasks);
+    final idx = id == null ? -1 : tasks.indexWhere((t) => t.id == id);
+
+    if (idx >= 0) {
+      final old = tasks[idx];
+      tasks[idx] = normalizeTask(
+        Task(
+          id: old.id,
+          title: title.trim(),
+          note: note,
+          prio: prio,
+          status: status,
+          due: due,
+          startDate: old.startDate,
+          startTime: old.startTime,
+          endTime: old.endTime,
+          order: old.order,
+          done: done,
+          doneAt: done ? (old.doneAt ?? now) : null,
+          projectId: projectId,
+          rolls: old.rolls,
+          carriedDate: old.carriedDate,
+          attachments: old.attachments,
+          createdAt: old.createdAt,
+          updatedAt: now,
+          deletedAt: null,
+        ),
+      );
+    } else {
+      tasks.insert(
+        0,
+        normalizeTask(
+          Task(
+            id: createId(),
+            title: title.trim(),
+            note: note,
+            prio: prio,
+            status: status,
+            due: due,
+            done: done,
+            doneAt: done ? now : null,
+            projectId: projectId,
+            createdAt: now,
+            updatedAt: now,
+          ),
+        ),
+      );
+    }
+
+    final next = WorkspaceData(
+      meta: state.workspace.meta,
+      tasks: tasks,
+      projects: state.workspace.projects,
+      notes: state.workspace.notes,
+      stickies: state.workspace.stickies,
+    );
+    await _commitWorkspace(next, shard: 'tasks.json');
+  }
+
+  Future<void> toggleTaskDone(String taskId) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final tasks = state.workspace.tasks.map((t) {
+      if (t.id != taskId) return t;
+      final nextDone = !t.done;
+      return normalizeTask(
+        Task(
+          id: t.id,
+          title: t.title,
+          note: t.note,
+          prio: t.prio,
+          status: nextDone ? 'done' : 'todo',
+          due: t.due,
+          startDate: t.startDate,
+          startTime: t.startTime,
+          endTime: t.endTime,
+          order: t.order,
+          done: nextDone,
+          doneAt: nextDone ? now : null,
+          projectId: t.projectId,
+          rolls: t.rolls,
+          carriedDate: t.carriedDate,
+          attachments: t.attachments,
+          createdAt: t.createdAt,
+          updatedAt: now,
+          deletedAt: t.deletedAt,
+        ),
+      );
+    }).toList();
+
+    await _commitWorkspace(
+      WorkspaceData(
+        meta: state.workspace.meta,
+        tasks: tasks,
+        projects: state.workspace.projects,
+        notes: state.workspace.notes,
+        stickies: state.workspace.stickies,
+      ),
+      shard: 'tasks.json',
+    );
+  }
+
+  Future<void> updateTaskDue(String taskId, String due) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final tasks = state.workspace.tasks.map((t) {
+      if (t.id != taskId) return t;
+      return Task(
+        id: t.id,
+        title: t.title,
+        note: t.note,
+        prio: t.prio,
+        status: t.status,
+        due: due,
+        startDate: t.startDate,
+        startTime: t.startTime,
+        endTime: t.endTime,
+        order: t.order,
+        done: t.done,
+        doneAt: t.doneAt,
+        projectId: t.projectId,
+        rolls: t.rolls,
+        carriedDate: t.carriedDate,
+        attachments: t.attachments,
+        createdAt: t.createdAt,
+        updatedAt: now,
+        deletedAt: t.deletedAt,
+      );
+    }).toList();
+
+    await _commitWorkspace(
+      WorkspaceData(
+        meta: state.workspace.meta,
+        tasks: tasks,
+        projects: state.workspace.projects,
+        notes: state.workspace.notes,
+        stickies: state.workspace.stickies,
+      ),
+      shard: 'tasks.json',
+    );
+  }
+
+  Future<void> softDeleteTask(String taskId) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final tasks = state.workspace.tasks.map((t) {
+      if (t.id != taskId) return t;
+      return Task(
+        id: t.id,
+        title: t.title,
+        note: t.note,
+        prio: t.prio,
+        status: t.status,
+        due: t.due,
+        startDate: t.startDate,
+        startTime: t.startTime,
+        endTime: t.endTime,
+        order: t.order,
+        done: t.done,
+        doneAt: t.doneAt,
+        projectId: t.projectId,
+        rolls: t.rolls,
+        carriedDate: t.carriedDate,
+        attachments: t.attachments,
+        createdAt: t.createdAt,
+        updatedAt: now,
+        deletedAt: now,
+      );
+    }).toList();
+
+    await _commitWorkspace(
+      WorkspaceData(
+        meta: state.workspace.meta,
+        tasks: tasks,
+        projects: state.workspace.projects,
+        notes: state.workspace.notes,
+        stickies: state.workspace.stickies,
+      ),
+      shard: 'tasks.json',
+    );
+
+    showToast(
+      _s.t('已删除待办', 'Task deleted'),
+      actionLabel: _s.undo,
+      onAction: () => unawaited(restoreTask(taskId)),
+    );
+  }
+
+  Future<void> restoreTask(String taskId) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final tasks = state.workspace.tasks.map((t) {
+      if (t.id != taskId) return t;
+      return Task(
+        id: t.id,
+        title: t.title,
+        note: t.note,
+        prio: t.prio,
+        status: t.status,
+        due: t.due,
+        startDate: t.startDate,
+        startTime: t.startTime,
+        endTime: t.endTime,
+        order: t.order,
+        done: t.done,
+        doneAt: t.doneAt,
+        projectId: t.projectId,
+        rolls: t.rolls,
+        carriedDate: t.carriedDate,
+        attachments: t.attachments,
+        createdAt: t.createdAt,
+        updatedAt: now,
+        deletedAt: null,
+      );
+    }).toList();
+
+    await _commitWorkspace(
+      WorkspaceData(
+        meta: state.workspace.meta,
+        tasks: tasks,
+        projects: state.workspace.projects,
+        notes: state.workspace.notes,
+        stickies: state.workspace.stickies,
+      ),
+      shard: 'tasks.json',
+    );
+  }
+
+  Future<int> postponeOverdueTasks() async {
+    final today = state.today;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    var count = 0;
+    final tasks = state.workspace.tasks.map((t) {
+      if (t.isActive && !t.done && t.due.isNotEmpty && t.due.compareTo(today) < 0) {
+        count++;
+        return Task(
+          id: t.id,
+          title: t.title,
+          note: t.note,
+          prio: t.prio,
+          status: t.status,
+          due: today,
+          startDate: t.startDate,
+          startTime: t.startTime,
+          endTime: t.endTime,
+          order: t.order,
+          done: t.done,
+          doneAt: t.doneAt,
+          projectId: t.projectId,
+          rolls: t.rolls + 1,
+          carriedDate: today,
+          attachments: t.attachments,
+          createdAt: t.createdAt,
+          updatedAt: now,
+          deletedAt: t.deletedAt,
+        );
+      }
+      return t;
+    }).toList();
+
+    if (count > 0) {
+      await _commitWorkspace(
+        WorkspaceData(
+          meta: state.workspace.meta,
+          tasks: tasks,
+          projects: state.workspace.projects,
+          notes: state.workspace.notes,
+          stickies: state.workspace.stickies,
+        ),
+        shard: 'tasks.json',
+      );
+      showToast(_s.t('已顺延 $count 条逾期任务到今天', 'Moved $count overdue tasks to today'));
+    }
+    return count;
+  }
+
+  // ── Project CRUD ───────────────────────────────────────────────────────────
+
+  Future<Project> addProject(String name, String color) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final project = Project(
+      id: createId(),
+      name: name.trim(),
+      color: color,
+      createdAt: now,
+      updatedAt: now,
+    );
+    final projects = <Project>[...state.workspace.projects, project];
+    await _commitWorkspace(
+      WorkspaceData(
+        meta: state.workspace.meta,
+        tasks: state.workspace.tasks,
+        projects: projects,
+        notes: state.workspace.notes,
+        stickies: state.workspace.stickies,
+      ),
+      shard: 'projects.json',
+    );
+    return project;
+  }
+
+  // ── Note CRUD ──────────────────────────────────────────────────────────────
+
+  Future<void> saveNote({
+    String? id,
+    required String text,
+    List<String> tags = const <String>[],
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final cleanTags = tags
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toSet()
+        .take(6)
+        .toList();
+    final notes = List<Note>.from(state.workspace.notes);
+    final idx = id == null ? -1 : notes.indexWhere((n) => n.id == id);
+    if (idx >= 0) {
+      final old = notes[idx];
+      notes[idx] = Note(
+        id: old.id,
+        text: text,
+        tags: cleanTags,
+        attachments: old.attachments,
+        createdAt: old.createdAt,
+        updatedAt: now,
+        deletedAt: null,
+      );
+    } else {
+      notes.insert(
+        0,
+        Note(
+          id: createId(),
+          text: text,
+          tags: cleanTags,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+    }
+    await _commitWorkspace(
+      WorkspaceData(
+        meta: state.workspace.meta,
+        tasks: state.workspace.tasks,
+        projects: state.workspace.projects,
+        notes: notes,
+        stickies: state.workspace.stickies,
+      ),
+      shard: 'notes.json',
+    );
+  }
+
+  Future<void> softDeleteNote(String noteId) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final notes = state.workspace.notes.map((n) {
+      if (n.id != noteId) return n;
+      return Note(
+        id: n.id,
+        text: n.text,
+        tags: n.tags,
+        attachments: n.attachments,
+        createdAt: n.createdAt,
+        updatedAt: now,
+        deletedAt: now,
+      );
+    }).toList();
+    await _commitWorkspace(
+      WorkspaceData(
+        meta: state.workspace.meta,
+        tasks: state.workspace.tasks,
+        projects: state.workspace.projects,
+        notes: notes,
+        stickies: state.workspace.stickies,
+      ),
+      shard: 'notes.json',
+    );
+    showToast(
+      _s.t('已删除随手记', 'Note deleted'),
+      actionLabel: _s.undo,
+      onAction: () => unawaited(restoreNote(noteId)),
+    );
+  }
+
+  Future<void> restoreNote(String noteId) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final notes = state.workspace.notes.map((n) {
+      if (n.id != noteId) return n;
+      return Note(
+        id: n.id,
+        text: n.text,
+        tags: n.tags,
+        attachments: n.attachments,
+        createdAt: n.createdAt,
+        updatedAt: now,
+        deletedAt: null,
+      );
+    }).toList();
+    await _commitWorkspace(
+      WorkspaceData(
+        meta: state.workspace.meta,
+        tasks: state.workspace.tasks,
+        projects: state.workspace.projects,
+        notes: notes,
+        stickies: state.workspace.stickies,
+      ),
+      shard: 'notes.json',
+    );
+  }
+
+  Future<void> convertNoteToTask(Note note) async {
+    final firstLine = note.text
+        .split('\n')
+        .map((l) => l.replaceFirst(RegExp(r'^[#>\-\*\s]+'), '').trim())
+        .firstWhere((l) => l.isNotEmpty, orElse: () => '');
+    if (firstLine.isEmpty) {
+      showToast(_s.t('随手记内容为空，无法转换', 'Empty note cannot be converted'), isError: true);
+      return;
+    }
+    final title = firstLine.length > 140 ? firstLine.substring(0, 140) : firstLine;
+    await saveTask(
+      title: title,
+      note: note.text,
+      due: state.today,
+    );
+    showToast(_s.t('已转为今日待办', 'Converted to today task'));
+  }
+
+  // ── Knowledge Docs ─────────────────────────────────────────────────────────
+
+  Future<void> togglePinDoc(String relPath) async {
+    final norm = normalizeDocRelPath(relPath);
+    final list = List<String>.from(state.pinnedDocs);
+    if (list.contains(norm)) {
+      list.remove(norm);
+    } else {
+      list.insert(0, norm);
+    }
+    state = state.copyWith(pinnedDocs: list);
+    await _storage.savePinnedDocs(list);
+  }
+
+  Future<CachedDoc?> loadDocContent(String relPath) async {
+    final norm = normalizeDocRelPath(relPath);
+    final cached = await _storage.loadCachedDoc(norm);
+    if (cached != null && cached.dirty) return cached;
+    if (!state.syncConfig.isConfigured) return cached;
+
+    try {
+      final client = createRemoteClient(state.syncConfig);
+      final branch = state.syncConfig.branch.trim().isEmpty
+          ? 'main'
+          : state.syncConfig.branch.trim();
+      final remote = await client.getFileContent('docs/$norm', branch);
+      final doc = CachedDoc(
+        relPath: norm,
+        content: remote.text,
+        updatedAt: DateTime.now().millisecondsSinceEpoch,
+        sha: remote.sha,
+        baseSha: remote.sha,
+        dirty: false,
+      );
+      await _storage.saveCachedDoc(doc);
+      return doc;
+    } catch (_) {
+      // Fallback to cached copy when offline
+    }
+    return cached;
+  }
+
+  Future<Uint8List?> loadDocBinary(String relPath) async {
+    final norm = normalizeDocRelPath(relPath);
+    final cached = await _storage.loadCachedBlob(norm);
+    if (cached != null) return cached;
+    if (!state.syncConfig.isConfigured) return null;
+
+    final client = createRemoteClient(state.syncConfig);
+    final branch = state.syncConfig.branch.trim().isEmpty
+        ? 'main'
+        : state.syncConfig.branch.trim();
+    final sha = state.syncState.docsBaseShas[norm];
+    if (sha != null && sha.isNotEmpty) {
+      final bytes = await client.getBlobBytes(sha);
+      await _storage.saveCachedBlob(norm, bytes);
+      return bytes;
+    }
+    final info = await client.getBranch(branch);
+    final tree = await client.getTree(info.sha);
+    final match = tree.where((e) => e.path == 'docs/$norm').firstOrNull;
+    if (match == null) return null;
+    final bytes = await client.getBlobBytes(match.sha);
+    await _storage.saveCachedBlob(norm, bytes);
+    return bytes;
+  }
+
+  Future<void> saveDocContent(String relPath, String content) async {
+    final norm = normalizeDocRelPath(relPath);
+    if (!isMarkdownDocPath(norm)) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final prev = await _storage.loadCachedDoc(norm);
+    final baseSha = prev?.baseSha ?? state.syncState.docsBaseShas[norm];
+    final doc = CachedDoc(
+      relPath: norm,
+      content: content,
+      updatedAt: now,
+      sha: prev?.sha,
+      baseSha: baseSha,
+      dirty: true,
+    );
+    await _storage.saveCachedDoc(doc);
+
+    // Ensure entry exists in local docsTree
+    final tree = List<DocEntry>.from(state.docsTree);
+    var parent = getParentRelPath(norm);
+    while (parent.isNotEmpty) {
+      if (!tree.any((e) => e.relPath == parent)) {
+        tree.add(DocEntry(relPath: parent, name: getBaseName(parent), isDir: true));
+      }
+      parent = getParentRelPath(parent);
+    }
+    final existingIdx = tree.indexWhere((e) => e.relPath == norm);
+    final updatedEntry = DocEntry(
+      relPath: norm,
+      name: getBaseName(norm),
+      isDir: false,
+      updatedAt: now,
+      size: content.length,
+    );
+    if (existingIdx >= 0) {
+      tree[existingIdx] = updatedEntry;
+    } else {
+      tree.add(updatedEntry);
+    }
+
+    final dirtyDocs = <String>{...state.syncState.dirtyDocs, norm}.toList();
+    final docUpdatedAt = Map<String, int>.from(state.syncState.docUpdatedAt)
+      ..[norm] = now;
+    final nextSync = SyncState(
+      lastSyncAt: state.syncState.lastSyncAt,
+      lastSyncedShas: state.syncState.lastSyncedShas,
+      docsBaseShas: state.syncState.docsBaseShas,
+      assetShas: state.syncState.assetShas,
+      docUpdatedAt: docUpdatedAt,
+      dirty: true,
+      dirtyShards: state.syncState.dirtyShards,
+      dirtyDocs: dirtyDocs,
+      pendingDeletes: state.syncState.pendingDeletes,
+      linkIndex: state.syncState.linkIndex,
+      pendingLinkCheck: state.syncState.pendingLinkCheck,
+      lastHeadSha: state.syncState.lastHeadSha,
+    );
+
+    state = state.copyWith(docsTree: tree, syncState: nextSync);
+    await _storage.saveDocsTree(tree);
+    await _storage.saveSyncState(nextSync);
+    showToast(_s.t('已保存到本地队列', 'Saved to local sync queue'));
+    _scheduleAutoPush();
+  }
+
+  // ── Phase 3: Task Status, Project Delete, Trash, Search, Reminders, Backup ─
+
+  Future<void> setTaskStatus(String taskId, String status) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final done = status == 'done';
+    final tasks = state.workspace.tasks.map((t) {
+      if (t.id != taskId) return t;
+      return normalizeTask(
+        Task(
+          id: t.id,
+          title: t.title,
+          note: t.note,
+          prio: t.prio,
+          status: status,
+          due: t.due,
+          startDate: t.startDate,
+          startTime: t.startTime,
+          endTime: t.endTime,
+          order: t.order,
+          done: done,
+          doneAt: done ? (t.doneAt ?? now) : null,
+          projectId: t.projectId,
+          rolls: t.rolls,
+          carriedDate: t.carriedDate,
+          attachments: t.attachments,
+          createdAt: t.createdAt,
+          updatedAt: now,
+          deletedAt: t.deletedAt,
+        ),
+      );
+    }).toList();
+
+    await _commitWorkspace(
+      WorkspaceData(
+        meta: state.workspace.meta,
+        tasks: tasks,
+        projects: state.workspace.projects,
+        notes: state.workspace.notes,
+        stickies: state.workspace.stickies,
+      ),
+      shard: 'tasks.json',
+    );
+  }
+
+  /// Soft-deletes a project while keeping its tasks unbound (`projectId = ''`).
+  Future<void> softDeleteProject(String projectId) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final projects = state.workspace.projects.map((p) {
+      if (p.id != projectId) return p;
+      return Project(
+        id: p.id,
+        name: p.name,
+        color: p.color,
+        createdAt: p.createdAt,
+        updatedAt: now,
+        deletedAt: now,
+      );
+    }).toList();
+    final tasks = state.workspace.tasks.map((t) {
+      if (t.projectId != projectId) return t;
+      return Task(
+        id: t.id,
+        title: t.title,
+        note: t.note,
+        prio: t.prio,
+        status: t.status,
+        due: t.due,
+        startDate: t.startDate,
+        startTime: t.startTime,
+        endTime: t.endTime,
+        order: t.order,
+        done: t.done,
+        doneAt: t.doneAt,
+        projectId: '',
+        rolls: t.rolls,
+        carriedDate: t.carriedDate,
+        attachments: t.attachments,
+        createdAt: t.createdAt,
+        updatedAt: now,
+        deletedAt: t.deletedAt,
+      );
+    }).toList();
+
+    await _commitWorkspace(
+      WorkspaceData(
+        meta: state.workspace.meta,
+        tasks: tasks,
+        projects: projects,
+        notes: state.workspace.notes,
+        stickies: state.workspace.stickies,
+      ),
+      shard: 'projects.json',
+    );
+    showToast(_s.t('已删除项目（任务已保留）', 'Project deleted (tasks kept)'));
+  }
+
+  Future<void> purgeDeletedTask(String taskId) async {
+    final tasks = state.workspace.tasks.where((t) => t.id != taskId).toList();
+    await _commitWorkspace(
+      WorkspaceData(
+        meta: state.workspace.meta,
+        tasks: tasks,
+        projects: state.workspace.projects,
+        notes: state.workspace.notes,
+        stickies: state.workspace.stickies,
+      ),
+      shard: 'tasks.json',
+    );
+  }
+
+  Future<void> purgeDeletedNote(String noteId) async {
+    final notes = state.workspace.notes.where((n) => n.id != noteId).toList();
+    await _commitWorkspace(
+      WorkspaceData(
+        meta: state.workspace.meta,
+        tasks: state.workspace.tasks,
+        projects: state.workspace.projects,
+        notes: notes,
+        stickies: state.workspace.stickies,
+      ),
+      shard: 'notes.json',
+    );
+  }
+
+  Future<void> emptyTrash() async {
+    final tasks = state.workspace.tasks.where((t) => t.isActive).toList();
+    final notes = state.workspace.notes.where((n) => n.isActive).toList();
+    await _commitWorkspace(
+      WorkspaceData(
+        meta: state.workspace.meta,
+        tasks: tasks,
+        projects: state.workspace.projects,
+        notes: notes,
+        stickies: state.workspace.stickies,
+      ),
+      shard: 'tasks.json',
+    );
+    showToast(_s.t('已清空回收站', 'Trash emptied'));
+  }
+
+  Future<void> addRecentSearch(String query) async {
+    final clean = query.trim();
+    if (clean.isEmpty) return;
+    final next = <String>[
+      clean,
+      ...state.uiPrefs.recentSearches.where((e) => e != clean),
+    ].take(8).toList();
+    await updateUiPrefs((p) => p.copyWith(recentSearches: next));
+  }
+
+  Future<void> clearRecentSearches() async {
+    await updateUiPrefs((p) => p.copyWith(recentSearches: const <String>[]));
+  }
+
+  Future<void> toggleReminders(bool enabled) async {
+    if (enabled) {
+      await ReminderService.instance.requestPermission();
+    }
+    await updateUiPrefs((p) => p.copyWith(remindersEnabled: enabled));
+    final count = await ReminderService.instance.rescheduleAll(
+      state.workspace.tasks,
+      enabled: enabled,
+    );
+    showToast(
+      enabled
+          ? _s.t('已开启提醒（已排期 $count 条）', 'Reminders on ($count scheduled)')
+          : _s.t('已关闭本地提醒', 'Local reminders off'),
+    );
+  }
+
+  // ── Phase 3: Knowledge Doc Management ──────────────────────────────────────
+
+  Future<void> createFolder(String relPath) async {
+    final norm = normalizeDocRelPath(relPath);
+    if (norm.isEmpty) return;
+    final tree = List<DocEntry>.from(state.docsTree);
+    var cur = norm;
+    while (cur.isNotEmpty) {
+      if (!tree.any((e) => e.relPath == cur)) {
+        tree.add(DocEntry(relPath: cur, name: getBaseName(cur), isDir: true));
+      }
+      cur = getParentRelPath(cur);
+    }
+    state = state.copyWith(docsTree: tree);
+    await _storage.saveDocsTree(tree);
+    showToast(_s.t('已新建目录：$norm', 'Folder created: $norm'));
+  }
+
+  Future<void> duplicateDoc(String relPath) async {
+    final norm = normalizeDocRelPath(relPath);
+    if (!isMarkdownDocPath(norm)) return;
+    final doc = await loadDocContent(norm);
+    final existing = state.docsTree.map((e) => e.relPath).toSet();
+    final copyPath = buildDuplicateDocRelPath(norm, existing);
+    await saveDocContent(copyPath, doc?.content ?? '');
+    showToast(_s.t('已创建副本：${getBaseName(copyPath)}', 'Duplicated: ${getBaseName(copyPath)}'));
+  }
+
+  Future<void> moveDoc(String oldRelPath, String targetDir) async {
+    final oldNorm = normalizeDocRelPath(oldRelPath);
+    final dirNorm = normalizeDocRelPath(targetDir);
+    final newNorm = joinDocRelPath(dirNorm, getBaseName(oldNorm));
+    if (oldNorm.isEmpty || newNorm == oldNorm) return;
+
+    if (!isMarkdownDocPath(oldNorm)) {
+      showToast(_s.t('当前仅支持移动 Markdown 文档', 'Only Markdown docs can be moved'), isError: true);
+      return;
+    }
+
+    final doc = await loadDocContent(oldNorm);
+    final rewritten = rewriteLinksInsideMovedDoc(
+      markdown: doc?.content ?? '',
+      oldDocRelPath: oldNorm,
+      newDocRelPath: newNorm,
+    );
+    await saveDocContent(newNorm, rewritten);
+    await deleteDoc(oldNorm, silent: true);
+    showToast(_s.t('已移动到：$newNorm', 'Moved to: $newNorm'));
+  }
+
+  Future<void> renameDoc(String oldRelPath, String newName) async {
+    final oldNorm = normalizeDocRelPath(oldRelPath);
+    final parent = getParentRelPath(oldNorm);
+    var cleanName = newName.trim().replaceAll('/', '');
+    if (cleanName.isEmpty) return;
+    if (isMarkdownDocPath(oldNorm) && !isMarkdownDocPath(cleanName)) {
+      cleanName = '$cleanName.md';
+    }
+    final newNorm = joinDocRelPath(parent, cleanName);
+    if (newNorm == oldNorm) return;
+
+    if (!isMarkdownDocPath(oldNorm)) {
+      showToast(_s.t('当前仅支持重命名 Markdown 文档', 'Only Markdown docs can be renamed'), isError: true);
+      return;
+    }
+    final doc = await loadDocContent(oldNorm);
+    await saveDocContent(newNorm, doc?.content ?? '');
+    await deleteDoc(oldNorm, silent: true);
+    showToast(_s.t('已重命名为：$cleanName', 'Renamed to: $cleanName'));
+  }
+
+  Future<void> deleteDoc(String relPath, {bool silent = false}) async {
+    final norm = normalizeDocRelPath(relPath);
+    if (norm.isEmpty) return;
+
+    final toRemove = state.docsTree
+        .where((e) => e.relPath == norm || e.relPath.startsWith('$norm/'))
+        .toList();
+    final fileDeletes = toRemove
+        .where((e) => !e.isDir)
+        .map((e) => 'docs/${e.relPath}')
+        .toList();
+
+    final tree = state.docsTree
+        .where((e) => e.relPath != norm && !e.relPath.startsWith('$norm/'))
+        .toList();
+    final pinned = state.pinnedDocs
+        .where((p) => p != norm && !p.startsWith('$norm/'))
+        .toList();
+    final dirtyDocs = state.syncState.dirtyDocs
+        .where((d) => d != norm && !d.startsWith('$norm/'))
+        .toList();
+    final pendingDeletes = <String>{
+      ...state.syncState.pendingDeletes,
+      ...fileDeletes,
+    }.toList();
+
+    final nextSync = SyncState(
+      lastSyncAt: state.syncState.lastSyncAt,
+      lastSyncedShas: state.syncState.lastSyncedShas,
+      docsBaseShas: state.syncState.docsBaseShas,
+      assetShas: state.syncState.assetShas,
+      docUpdatedAt: state.syncState.docUpdatedAt,
+      dirty: true,
+      dirtyShards: state.syncState.dirtyShards,
+      dirtyDocs: dirtyDocs,
+      pendingDeletes: pendingDeletes,
+      linkIndex: state.syncState.linkIndex,
+      pendingLinkCheck: state.syncState.pendingLinkCheck,
+      lastHeadSha: state.syncState.lastHeadSha,
+    );
+
+    state = state.copyWith(
+      docsTree: tree,
+      pinnedDocs: pinned,
+      syncState: nextSync,
+    );
+    await _storage.saveDocsTree(tree);
+    await _storage.savePinnedDocs(pinned);
+    await _storage.saveSyncState(nextSync);
+    if (!silent) {
+      showToast(_s.t('已加入远端删除队列', 'Queued for remote deletion'));
+    }
+    _scheduleAutoPush();
+  }
+
+  // ── Phase 3: Backup Export & Import (Strictly Token-Free) ──────────────────
+
+  String exportBackupJson() {
+    final payload = <String, dynamic>{
+      'exportedAt': DateTime.now().toIso8601String(),
+      'app': 'anchor-mobile-flutter',
+      'workspace': state.workspace.toJson(),
+    };
+    return const JsonEncoder.withIndent('  ').convert(payload);
+  }
+
+  Future<bool> importBackupJson(String rawJson) async {
+    try {
+      final decoded = jsonDecode(rawJson);
+      if (decoded is! Map<String, dynamic>) {
+        showToast(_s.t('备份 JSON 格式无效', 'Invalid backup JSON'), isError: true);
+        return false;
+      }
+      final wsRaw = decoded['workspace'] is Map<String, dynamic>
+          ? decoded['workspace'] as Map<String, dynamic>
+          : decoded;
+      final incoming = normalizeWorkspace(WorkspaceData.fromJson(wsRaw));
+      final merged = mergeWorkspaces(state.workspace, incoming);
+      await _commitWorkspace(merged, shard: 'tasks.json');
+      await _commitWorkspace(merged, shard: 'projects.json');
+      await _commitWorkspace(merged, shard: 'notes.json');
+      showToast(_s.t('已通过 LWW 合并导入备份', 'Backup merged via LWW'));
+      return true;
+    } catch (_) {
+      showToast(_s.t('解析备份 JSON 失败', 'Failed to parse backup JSON'), isError: true);
+      return false;
+    }
+  }
+}

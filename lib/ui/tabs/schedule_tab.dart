@@ -1,0 +1,366 @@
+import 'package:anchor_mobile/domain/date.dart';
+import 'package:anchor_mobile/domain/lunar.dart';
+import 'package:anchor_mobile/domain/schedule.dart';
+import 'package:anchor_mobile/l10n/strings.dart';
+import 'package:anchor_mobile/store/workbench_notifier.dart';
+import 'package:anchor_mobile/ui/sheets/task_editor_sheet.dart';
+import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
+import 'package:anchor_mobile/ui/widgets/common_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:material_ui/material_ui.dart';
+
+class ScheduleTab extends ConsumerStatefulWidget {
+  const ScheduleTab({super.key});
+
+  @override
+  ConsumerState<ScheduleTab> createState() => _ScheduleTabState();
+}
+
+class _ScheduleTabState extends ConsumerState<ScheduleTab> {
+  late String _selectedDate;
+  bool _showUnscheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedDate = todayStr();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(workbenchProvider);
+    final notifier = ref.read(workbenchProvider.notifier);
+    final s = AnchorStrings(state.uiPrefs.lang);
+    final t = context.tokens;
+    final compactWeek = state.uiPrefs.compactWeek;
+
+    final dates = compactWeek
+        ? buildWeekDates(_selectedDate)
+        : buildMonthGridDates(_selectedDate);
+    final counts = countTasksByDates(state.workspace.tasks, dates);
+    final dayTasks = tasksForDate(state.workspace.tasks, _selectedDate);
+    final unscheduled = unscheduledTasks(state.workspace.tasks);
+    final projectById = {
+      for (final p in state.workspace.projects.where((p) => p.isActive)) p.id: p,
+    };
+
+    final anchorMonth = _selectedDate.substring(0, 7);
+    final weekHeaders = state.uiPrefs.lang == 'en'
+        ? const ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+        : const ['日', '一', '二', '三', '四', '五', '六'];
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
+      children: [
+        // Calendar Header
+        Row(
+          children: [
+            IconButton(
+              icon: Icon(LucideIcons.chevronLeft, size: 18, color: t.text2),
+              onPressed: () => setState(() {
+                _selectedDate = compactWeek
+                    ? shiftDate(_selectedDate, -7)
+                    : shiftMonth(_selectedDate, -1);
+              }),
+            ),
+            Text(
+              anchorMonth,
+              style: TextStyle(color: t.text1, fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+            IconButton(
+              icon: Icon(LucideIcons.chevronRight, size: 18, color: t.text2),
+              onPressed: () => setState(() {
+                _selectedDate = compactWeek
+                    ? shiftDate(_selectedDate, 7)
+                    : shiftMonth(_selectedDate, 1);
+              }),
+            ),
+            const Spacer(),
+            TextButton(
+              onPressed: () => setState(() => _selectedDate = state.today),
+              child: Text(s.today, style: TextStyle(color: t.accent, fontSize: 13)),
+            ),
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => notifier.updateUiPrefs(
+                (p) => p.copyWith(compactWeek: !p.compactWeek),
+              ),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: t.bgCardSolid,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: t.hairline),
+                ),
+                child: Text(
+                  compactWeek ? s.monthView : s.weekView,
+                  style: TextStyle(color: t.text2, fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
+          ],
+        ),
+
+        // Weekday row
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            children: weekHeaders
+                .map((h) => Expanded(
+                      child: Center(
+                        child: Text(
+                          h,
+                          style: TextStyle(color: t.text3, fontSize: 11.5, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ))
+                .toList(),
+          ),
+        ),
+
+        // Calendar grid
+        Container(
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            color: t.bgCardSolid,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: t.hairline),
+          ),
+          child: GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 7,
+              childAspectRatio: 0.92,
+            ),
+            itemCount: dates.length,
+            itemBuilder: (_, i) {
+              final d = dates[i];
+              final isSelected = d == _selectedDate;
+              final isToday = d == state.today;
+              final inMonth = compactWeek || d.startsWith(anchorMonth);
+              final lunar = getLunarDate(d);
+              final stat = counts[d];
+              final dayNum = d.substring(8);
+
+              return InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => setState(() => _selectedDate = d),
+                child: Container(
+                  margin: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? t.accent
+                        : (isToday ? t.accentSoft : Colors.transparent),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        dayNum.startsWith('0') ? dayNum.substring(1) : dayNum,
+                        style: TextStyle(
+                          color: isSelected
+                              ? t.accentInk
+                              : (inMonth ? t.text1 : t.text4),
+                          fontSize: 13.5,
+                          fontWeight: (isSelected || isToday) ? FontWeight.w700 : FontWeight.w500,
+                        ),
+                      ),
+                      if (state.uiPrefs.lang == 'zh' && lunar != null)
+                        Text(
+                          lunar.shortLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: isSelected
+                                ? t.accentInk.withValues(alpha: 0.85)
+                                : (inMonth ? t.text3 : t.text4),
+                            fontSize: 9.5,
+                          ),
+                        ),
+                      const SizedBox(height: 2),
+                      if (stat != null)
+                        Container(
+                          width: 5,
+                          height: 5,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: isSelected
+                                ? t.accentInk
+                                : (stat.done == stat.total ? t.statusGreen : t.accent),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+
+        const SizedBox(height: 16),
+
+        // Selected day header + Add button
+        Row(
+          children: [
+            Text(
+              '$_selectedDate · ${weekdayLabel(_selectedDate, lang: state.uiPrefs.lang)}',
+              style: TextStyle(color: t.text1, fontSize: 15, fontWeight: FontWeight.w700),
+            ),
+            const Spacer(),
+            TextButton.icon(
+              onPressed: () => showAnchorSheet<void>(
+                context: context,
+                builder: (_) => TaskEditorSheet(initialDue: _selectedDate),
+              ),
+              icon: Icon(LucideIcons.plus, size: 15, color: t.accent),
+              label: Text(s.addToDay, style: TextStyle(color: t.accent, fontSize: 13)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+
+        if (dayTasks.isEmpty)
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: t.bgSubtle,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Text(s.noDayTasks, style: TextStyle(color: t.text3, fontSize: 13)),
+          )
+        else
+          ...dayTasks.map((task) {
+            final proj = projectById[task.projectId];
+            final pColor = prioColor(task.prio, t);
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => showAnchorSheet<void>(
+                  context: context,
+                  builder: (_) => TaskEditorSheet(initialTask: task),
+                ),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                  decoration: BoxDecoration(
+                    color: t.bgCardSolid,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: t.hairline),
+                  ),
+                  child: Row(
+                    children: [
+                      GestureDetector(
+                        onTap: () => notifier.toggleTaskDone(task.id),
+                        child: Container(
+                          width: 20,
+                          height: 20,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: task.done ? t.accent : Colors.transparent,
+                            border: Border.all(color: task.done ? t.accent : pColor, width: 2),
+                          ),
+                          child: task.done
+                              ? Icon(LucideIcons.check, size: 12, color: t.accentInk)
+                              : null,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              task.title,
+                              style: TextStyle(
+                                color: task.done ? t.text3 : t.text1,
+                                fontSize: 14.5,
+                                decoration: task.done ? TextDecoration.lineThrough : null,
+                              ),
+                            ),
+                            if (task.startTime != null || proj != null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 3),
+                                child: Text(
+                                  [
+                                    if (task.startTime != null)
+                                      '${task.startTime}${task.endTime != null ? '–${task.endTime}' : ''}',
+                                    if (proj != null) proj.name,
+                                  ].join(' · '),
+                                  style: TextStyle(color: t.text3, fontSize: 11.5),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }),
+
+        // Unscheduled collapsible pool
+        if (unscheduled.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => setState(() => _showUnscheduled = !_showUnscheduled),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  Icon(
+                    _showUnscheduled ? LucideIcons.chevronDown : LucideIcons.chevronRight,
+                    size: 16,
+                    color: t.text3,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '${s.unscheduled} (${unscheduled.length})',
+                    style: TextStyle(color: t.text2, fontSize: 13.5, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_showUnscheduled)
+            ...unscheduled.map((task) => Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                    decoration: BoxDecoration(
+                      color: t.bgSubtle,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            task.title,
+                            style: TextStyle(color: t.text1, fontSize: 13.5),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: () => notifier.updateTaskDue(task.id, _selectedDate),
+                          child: Text(s.scheduleToDay, style: TextStyle(color: t.accent, fontSize: 12)),
+                        ),
+                      ],
+                    ),
+                  ),
+                )),
+        ],
+      ],
+    );
+  }
+}

@@ -1,0 +1,260 @@
+{
+  "today": "2026-12-25",
+  "periods": [
+    {
+      "input": {
+        "granularity": "day",
+        "today": "2026-12-25",
+        "offset": 0
+      },
+      "expected": {
+        "granularity": "day",
+        "startDate": "2026-12-25",
+        "endDate": "2026-12-25",
+        "periodKey": "2026-12-25",
+        "label": "2026/12/25 · 周五",
+        "daySpan": 1
+      }
+    },
+    {
+      "input": {
+        "granularity": "week",
+        "today": "2026-12-25",
+        "offset": 0
+      },
+      "expected": {
+        "granularity": "week",
+        "startDate": "2026-12-21",
+        "endDate": "2026-12-27",
+        "periodKey": "2026-W52",
+        "label": "2026-W52",
+        "daySpan": 7
+      }
+    },
+    {
+      "input": {
+        "granularity": "month",
+        "today": "2026-12-25",
+        "offset": 0
+      },
+      "expected": {
+        "granularity": "month",
+        "startDate": "2026-12-01",
+        "endDate": "2026-12-31",
+        "periodKey": "2026-12",
+        "label": "2026年12月",
+        "daySpan": 31
+      }
+    },
+    {
+      "input": {
+        "granularity": "year",
+        "today": "2026-12-25",
+        "offset": 0
+      },
+      "expected": {
+        "granularity": "year",
+        "startDate": "2026-01-01",
+        "endDate": "2026-12-31",
+        "periodKey": "2026",
+        "label": "2026年",
+        "daySpan": 365
+      }
+    },
+    {
+      "input": {
+        "granularity": "custom",
+        "today": "2026-12-25",
+        "customStart": "2026-12-20",
+        "customEnd": "2026-12-25"
+      },
+      "expected": {
+        "granularity": "custom",
+        "startDate": "2026-12-20",
+        "endDate": "2026-12-25",
+        "periodKey": "2026-12-20_to_2026-12-25",
+        "label": "自定义范围",
+        "daySpan": 6
+      }
+    }
+  ],
+  "computeReviewCase": {
+    "workspace": {
+      "meta": {
+        "schemaVersion": 1,
+        "lastOpenDate": "2026-12-25",
+        "hasSample": false,
+        "lastExportAt": null
+      },
+      "tasks": [
+        {
+          "id": "rt1",
+          "title": "Done in week",
+          "note": "",
+          "prio": 1,
+          "status": "done",
+          "due": "2026-12-23",
+          "done": true,
+          "doneAt": 1798009200000,
+          "projectId": "rp1",
+          "rolls": 0,
+          "carriedDate": null,
+          "attachments": [],
+          "createdAt": 1797904800000,
+          "updatedAt": 1798009200000
+        },
+        {
+          "id": "rt2",
+          "title": "Confirm blocker",
+          "note": "",
+          "prio": 2,
+          "status": "confirm",
+          "due": "2026-12-24",
+          "done": false,
+          "doneAt": null,
+          "projectId": "rp1",
+          "rolls": 0,
+          "carriedDate": null,
+          "attachments": [],
+          "createdAt": 1797818400000,
+          "updatedAt": 1798077600000
+        }
+      ],
+      "projects": [
+        {
+          "id": "rp1",
+          "name": "Anchor",
+          "color": "green",
+          "createdAt": 100,
+          "updatedAt": 100
+        }
+      ],
+      "notes": [
+        {
+          "id": "rn1",
+          "text": "Weekly note",
+          "tags": [
+            "sync"
+          ],
+          "attachments": [],
+          "createdAt": 1798084800000,
+          "updatedAt": 1798084800000
+        }
+      ],
+      "stickies": []
+    },
+    "period": {
+      "granularity": "week",
+      "startDate": "2026-12-21",
+      "endDate": "2026-12-27",
+      "periodKey": "2026-W52",
+      "label": "2026-W52",
+      "daySpan": 7
+    },
+    "expectedPersonal": {
+      "doneCount": 1,
+      "createdCount": 2,
+      "completionRate": 50,
+      "notesCount": 1,
+      "docsCount": 0,
+      "bestDay": {
+        "date": "2026-12-23",
+        "count": 1
+      },
+      "prioDist": {
+        "1": 1,
+        "2": 0,
+        "3": 0,
+        "4": 0
+      },
+      "p1Share": 100,
+      "effortByProject": [
+        {
+          "projectId": "rp1",
+          "name": "Anchor",
+          "count": 1,
+          "share": 100
+        }
+      ],
+      "doneTasks": [
+        {
+          "id": "rt1",
+          "title": "Done in week",
+          "note": "",
+          "prio": 1,
+          "status": "done",
+          "due": "2026-12-23",
+          "done": true,
+          "doneAt": 1798009200000,
+          "projectId": "rp1",
+          "rolls": 0,
+          "carriedDate": null,
+          "attachments": [],
+          "createdAt": 1797904800000,
+          "updatedAt": 1798009200000
+        }
+      ],
+      "createdTasks": [
+        {
+          "id": "rt1",
+          "title": "Done in week",
+          "note": "",
+          "prio": 1,
+          "status": "done",
+          "due": "2026-12-23",
+          "done": true,
+          "doneAt": 1798009200000,
+          "projectId": "rp1",
+          "rolls": 0,
+          "carriedDate": null,
+          "attachments": [],
+          "createdAt": 1797904800000,
+          "updatedAt": 1798009200000
+        },
+        {
+          "id": "rt2",
+          "title": "Confirm blocker",
+          "note": "",
+          "prio": 2,
+          "status": "confirm",
+          "due": "2026-12-24",
+          "done": false,
+          "doneAt": null,
+          "projectId": "rp1",
+          "rolls": 0,
+          "carriedDate": null,
+          "attachments": [],
+          "createdAt": 1797818400000,
+          "updatedAt": 1798077600000
+        }
+      ],
+      "notes": [
+        {
+          "id": "rn1",
+          "text": "Weekly note",
+          "tags": [
+            "sync"
+          ],
+          "attachments": [],
+          "createdAt": 1798084800000,
+          "updatedAt": 1798084800000
+        }
+      ],
+      "docs": [],
+      "flowCounts": {
+        "todo": 0,
+        "doing": 0,
+        "confirm": 1,
+        "done": 1
+      }
+    },
+    "expectedDocTargetZh": {
+      "folderRelPath": "复盘/周复盘",
+      "baseTitle": "2026-W52"
+    },
+    "expectedDocTargetEn": {
+      "folderRelPath": "Reviews/Weekly",
+      "baseTitle": "2026-W52"
+    }
+  }
+}
