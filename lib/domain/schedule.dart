@@ -49,16 +49,37 @@ List<String> buildWeekDates(String anchorYmd) {
   );
 }
 
-/// Returns a 42-cell (6 weeks × 7 days, Sunday-first) month grid covering [anchorYmd]'s month.
+/// 返回覆盖 [anchorYmd] 所在月份的月历日期（周日为首列，每周 7 天）。
+///
+/// 只保留「与本月有交集」的周：首周若整周都落在上月则去掉，末周若整周都落在下月则去掉，
+/// 因此结果长度为 28~42（最少 4 周、最多 6 周），避免月历底部出现整行灰色空格。
 List<String> buildMonthGridDates(String anchorYmd) {
   final d = parseLocalDate(anchorYmd) ?? DateTime.now();
+  final monthPrefix = '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}';
   final firstOfMonth = DateTime(d.year, d.month, 1);
   final sundayOffset = firstOfMonth.weekday % 7;
   final start = DateTime(d.year, d.month, 1 - sundayOffset);
-  return List<String>.generate(
+  final dates = List<String>.generate(
     42,
     (i) => formatDate(DateTime(start.year, start.month, start.day + i)),
   );
+  // 逐周判断是否与本月有交集（首周整周在上月 / 末周整周在下月时剔除）
+  bool weekInMonth(int weekIndex) {
+    for (var i = weekIndex * 7; i < weekIndex * 7 + 7; i++) {
+      if (dates[i].startsWith(monthPrefix)) return true;
+    }
+    return false;
+  }
+
+  var firstWeek = 0;
+  var lastWeek = 5;
+  while (firstWeek < lastWeek && !weekInMonth(firstWeek)) {
+    firstWeek++;
+  }
+  while (lastWeek > firstWeek && !weekInMonth(lastWeek)) {
+    lastWeek--;
+  }
+  return dates.sublist(firstWeek * 7, (lastWeek + 1) * 7);
 }
 
 /// Returns all tasks whose date span intersects [ymd], sorted by done status, startTime, prio.

@@ -7,6 +7,7 @@ import 'package:anchor_mobile/ui/sheets/task_editor_sheet.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
 import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
+import 'package:anchor_mobile/ui/widgets/motion.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -73,10 +74,23 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
     final totalDays = period.daySpan <= 7 ? 28 : period.daySpan.clamp(7, 42);
     final end = period.endDate;
     final start = shiftDate(end, -(totalDays - 1));
-    return List.generate(totalDays, (i) {
+    final series = List.generate(totalDays, (i) {
       final d = shiftDate(start, i);
       return (date: d, count: counts[d] ?? 0);
     });
+    // 总格数上限 42（6 行 × 14 列），超出时只保留最近的 42 天
+    return series.length > 42 ? series.sublist(series.length - 42) : series;
+  }
+
+  /// 热力等级（对齐原型 4 档）：0 无 → bgSubtle；1 → accentSoft + accent 线描边；
+  /// 2 → accent 42%；3 → accent。最大值为满档，其余按 0.66 / 0.33 两档分界。
+  static int _heatLevel(int count, int maxCount) {
+    if (count <= 0) return 0;
+    if (count >= maxCount) return 3;
+    final ratio = count / maxCount;
+    if (ratio >= 0.66) return 3;
+    if (ratio >= 0.33) return 2;
+    return 1;
   }
 
   String _shortMd(int? epochMs) {
@@ -122,9 +136,10 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
     };
 
     final daily = _buildHeatmapSeries(period, p.doneTasks, state.today);
-    final visibleHeatmap = _expandHeatmap || daily.length <= 7
+    // 默认折叠显示最近 14 天（一行 14 格），展开后显示全部（最多 42 天）
+    final visibleHeatmap = _expandHeatmap || daily.length <= 14
         ? daily
-        : daily.sublist(daily.length - 7);
+        : daily.sublist(daily.length - 14);
     final maxCount = daily.fold<int>(1, (m, d) => d.count > m ? d.count : m);
 
     final grans = [
@@ -348,7 +363,7 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
             ),
             const SizedBox(height: 12),
 
-            // Heatmap Card with 5-level legend + today ring + centered Expand
+            // 热力图卡（对齐原型 `.heat`）：14 列小方块、无日期数字、4 档填充 + 少量图例 + 今天描边
             Container(
               padding: const EdgeInsets.all(14),
               decoration: anchorCardDecoration(context, radius: 16),
@@ -361,20 +376,23 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
                       const Spacer(),
                       Text(s.t('少', 'Less'), style: TextStyle(color: t.text3, fontSize: 11)),
                       const SizedBox(width: 5),
-                      ...List.generate(5, (lvl) {
-                        final c = lvl == 0
-                            ? t.bgSubtle
-                            : t.accent.withValues(alpha: 0.22 + lvl * 0.19);
-                        return Container(
+                      // 4 档图例：0 无 / 1 浅 / 2 中 / 3 满
+                      for (var lvl = 0; lvl <= 3; lvl++)
+                        Container(
                           width: 9,
                           height: 9,
                           margin: const EdgeInsets.symmetric(horizontal: 1.5),
                           decoration: BoxDecoration(
-                            color: c,
+                            color: switch (lvl) {
+                              0 => t.bgSubtle,
+                              1 => t.accentSoft,
+                              2 => t.accent.withValues(alpha: 0.42),
+                              _ => t.accent,
+                            },
                             borderRadius: BorderRadius.circular(2.5),
+                            border: lvl == 1 ? Border.all(color: t.accent.withValues(alpha: 0.45)) : null,
                           ),
-                        );
-                      }),
+                        ),
                       const SizedBox(width: 5),
                       Text(s.t('多', 'More'), style: TextStyle(color: t.text3, fontSize: 11)),
                     ],
@@ -384,38 +402,43 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 7,
-                      crossAxisSpacing: 7,
-                      mainAxisSpacing: 7,
+                      crossAxisCount: 14,
+                      crossAxisSpacing: 4,
+                      mainAxisSpacing: 4,
                       childAspectRatio: 1.0,
                     ),
                     itemCount: visibleHeatmap.length,
                     itemBuilder: (_, i) {
                       final cell = visibleHeatmap[i];
                       final isToday = cell.date == state.today;
-                      final ratio = cell.count == 0 ? 0.0 : (cell.count / maxCount).clamp(0.25, 1.0);
-                      final dayNum = cell.date.substring(8);
+                      final level = _heatLevel(cell.count, maxCount);
+                      final fill = switch (level) {
+                        0 => t.bgSubtle,
+                        1 => t.accentSoft,
+                        2 => t.accent.withValues(alpha: 0.42),
+                        _ => t.accent,
+                      };
+                      // 今天用 accent 描边区分；其余非零格按档位给细描边（1 档为 accent 线）
+                      final Border? border;
+                      if (isToday) {
+                        border = Border.all(color: t.accent, width: 1.6);
+                      } else if (level == 1) {
+                        border = Border.all(color: t.accent.withValues(alpha: 0.45), width: 0.5);
+                      } else if (level > 1) {
+                        border = Border.all(color: t.accent.withValues(alpha: 0.25), width: 0.5);
+                      } else {
+                        border = null;
+                      }
                       return Container(
                         decoration: BoxDecoration(
-                          color: cell.count == 0
-                              ? t.bgSubtle
-                              : t.accent.withValues(alpha: 0.25 + ratio * 0.72),
-                          borderRadius: BorderRadius.circular(10),
-                          border: isToday ? Border.all(color: t.accent, width: 1.8) : null,
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          dayNum.startsWith('0') ? dayNum.substring(1) : dayNum,
-                          style: TextStyle(
-                            color: cell.count > 0 ? t.accentInk : (isToday ? t.text1 : t.text2),
-                            fontSize: 14,
-                            fontWeight: (cell.count > 0 || isToday) ? FontWeight.w700 : FontWeight.w500,
-                          ),
+                          color: fill,
+                          borderRadius: BorderRadius.circular(4),
+                          border: border,
                         ),
                       );
                     },
                   ),
-                  if (daily.length > 7) ...[
+                  if (daily.length > 14) ...[
                     const SizedBox(height: 10),
                     Center(
                       child: InkWell(
@@ -617,19 +640,28 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
           ],
         ),
 
-        // Single clean squircle Copy Markdown icon FAB (matches PWA!)
+        // 统一 44 直径正圆 FAB（与待办 / 知识库 / 随手记一致，带按压缩放反馈）
         Positioned(
           right: 18,
           bottom: 94,
-          child: FloatingActionButton(
-            heroTag: 'fab_review',
-            tooltip: s.revCopyMd,
-            onPressed: () async {
-              final md = _generateMarkdown(snap, riskTasks, s);
-              await Clipboard.setData(ClipboardData(text: md));
-              notifier.showToast(s.t('已复制复盘 Markdown 报告', 'Copied Markdown review report'));
-            },
-            child: const Icon(LucideIcons.copy, size: 20),
+          child: ScaleOnPress(
+            pressedScale: 0.90,
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: FloatingActionButton(
+                heroTag: 'fab_review',
+                tooltip: s.revCopyMd,
+                shape: const CircleBorder(),
+                elevation: 3,
+                onPressed: () async {
+                  final md = _generateMarkdown(snap, riskTasks, s);
+                  await Clipboard.setData(ClipboardData(text: md));
+                  notifier.showToast(s.t('已复制复盘 Markdown 报告', 'Copied Markdown review report'));
+                },
+                child: const Icon(LucideIcons.copy, size: 20),
+              ),
+            ),
           ),
         ),
       ],

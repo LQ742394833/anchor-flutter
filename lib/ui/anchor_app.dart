@@ -85,8 +85,6 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
     with WidgetsBindingObserver {
   Timer? _midnightTimer;
   Timer? _updateCheckTimer;
-  UpdateCheckResult? _availableUpdate;
-  double? _updateProgress;
 
   /// 当前页签（壳层局部状态，v1.9.1 卡顿修复）。
   ///
@@ -111,6 +109,9 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
     super.dispose();
   }
 
+  /// 启动后 2 秒静默检查更新：命中新版本（未被忽略且有下载地址）时直接 push 设置页，
+  /// 落在「关于锚点」页并自动开始下载安装（更新卡显示进度），不再只弹横幅等用户点。
+  /// 离线 / 限流 / 未发布 Release / 已忽略版本均静默跳过，不打扰用户。
   void _scheduleSilentUpdateCheck() {
     if (!Platform.isAndroid) return;
     _updateCheckTimer?.cancel();
@@ -120,38 +121,22 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
         if (!mounted || !res.available || res.downloadUrl.isEmpty) return;
         final ignored = ref.read(workbenchProvider).uiPrefs.ignoredUpdateVersion;
         if (ignored == res.latestVersion) return;
-        setState(() => _availableUpdate = res);
+        final navigator = Navigator.of(context);
+        // 避免重复压栈（例如检查期间用户已手动打开设置页）
+        if (navigator.canPop()) return;
+        await navigator.push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => SettingsSheet(
+              openAbout: true,
+              autoStartUpdate: true,
+              initialUpdate: res,
+            ),
+          ),
+        );
       } catch (_) {
-        // Silent background check: ignore offline/network errors.
+        // 静默检查失败（离线 / 网络错误）：忽略
       }
     });
-  }
-
-  Future<void> _startBannerUpdate(UpdateCheckResult update) async {
-    if (_updateProgress != null) return;
-    setState(() => _updateProgress = 0.0);
-    try {
-      await AppUpdater().downloadAndInstallApk(
-        update.downloadUrl,
-        onProgress: (p) {
-          if (mounted) setState(() => _updateProgress = p);
-        },
-      );
-      if (mounted) {
-        setState(() {
-          _updateProgress = null;
-          _availableUpdate = null;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _updateProgress = null);
-        ref.read(workbenchProvider.notifier).showToast(
-              '下载更新失败：$e',
-              isError: true,
-            );
-      }
-    }
   }
 
   @override
@@ -429,83 +414,6 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
               ),
             ),
           ),
-
-          // Floating Liquid Glass Update Banner (auto-shown when newer release is available)
-          if (_availableUpdate != null)
-            Positioned(
-              left: 14,
-              right: 14,
-              top: topBarHeight + 8,
-              child: LiquidGlassSurface(
-                borderRadius: BorderRadius.circular(16),
-                blur: 20,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(LucideIcons.sparkles, size: 17, color: t.accent),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            s.t(
-                              '发现新版本 v${_availableUpdate!.latestVersion}',
-                              'Update v${_availableUpdate!.latestVersion} available',
-                            ),
-                            style: TextStyle(color: t.text1, fontSize: 13.5, fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        if (_updateProgress == null) ...[
-                          TextButton(
-                            style: TextButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            onPressed: () {
-                              final ver = _availableUpdate!.latestVersion;
-                              setState(() => _availableUpdate = null);
-                              notifier.updateUiPrefs((p) => p.copyWith(ignoredUpdateVersion: ver));
-                            },
-                            child: Text(s.t('忽略', 'Ignore'), style: TextStyle(color: t.text3, fontSize: 12)),
-                          ),
-                          const SizedBox(width: 4),
-                          FilledButton(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: t.accent,
-                              foregroundColor: t.accentInk,
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            ),
-                            onPressed: () => _startBannerUpdate(_availableUpdate!),
-                            child: Text(s.t('立即更新', 'Update'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                          ),
-                        ] else
-                          Text(
-                            '${((_updateProgress ?? 0) * 100).toStringAsFixed(0)}%',
-                            style: TextStyle(color: t.accent, fontSize: 12.5, fontWeight: FontWeight.w700),
-                          ),
-                      ],
-                    ),
-                    if (_updateProgress != null) ...[
-                      const SizedBox(height: 8),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: LinearProgressIndicator(
-                          value: _updateProgress,
-                          minHeight: 5,
-                          backgroundColor: t.bgSubtle,
-                          valueColor: AlwaysStoppedAnimation<Color>(t.accent),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
 
         ],
       ),

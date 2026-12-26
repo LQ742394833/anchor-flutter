@@ -148,9 +148,21 @@ void main() {
   });
 
   group('schedule domain', () {
-    test('multi-day span intersects intermediate days and builds 42-day month grid', () {
+    test('multi-day span intersects intermediate days and builds trimmed month grid', () {
+      // 2026-12 从周二开始，6 周网格的末周（1/3-1/9）整周落在下月，应被裁掉 → 5 周 35 天
       final month = buildMonthGridDates('2026-12-25');
-      expect(month.length, 42);
+      expect(month.length, 35);
+      expect(month.length % 7, 0);
+      expect(month.first, '2026-11-29');
+      expect(month.last, '2027-01-02');
+      expect(month.any((d) => d.startsWith('2026-12')), isTrue);
+      // 月历每周至少有一天落在本月（不再出现整周相邻月份的空白行）
+      for (var w = 0; w < month.length ~/ 7; w++) {
+        final slice = month.sublist(w * 7, w * 7 + 7);
+        expect(slice.any((d) => d.startsWith('2026-12')), isTrue, reason: '第 ${w + 1} 周');
+      }
+      // 2026-02 从周日开始且共 28 天 → 恰好 4 周
+      expect(buildMonthGridDates('2026-02-14').length, 28);
       final week = buildWeekDates('2026-12-25');
       expect(week.length, 7);
       expect(week.contains('2026-12-25'), isTrue);

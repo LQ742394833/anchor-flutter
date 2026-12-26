@@ -249,13 +249,19 @@ class _NotesTabState extends ConsumerState<NotesTab> {
           bottom: 94,
           child: ScaleOnPress(
             pressedScale: 0.90,
-            child: FloatingActionButton(
-              heroTag: 'fab_notes',
-              onPressed: () => showAnchorSheet<void>(
-                context: context,
-                builder: (_) => const NoteEditorSheet(),
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: FloatingActionButton(
+                heroTag: 'fab_notes',
+                shape: const CircleBorder(),
+                elevation: 3,
+                onPressed: () => showAnchorSheet<void>(
+                  context: context,
+                  builder: (_) => const NoteEditorSheet(),
+                ),
+                child: const Icon(LucideIcons.plus, size: 21),
               ),
-              child: const Icon(LucideIcons.plus, size: 22),
             ),
           ),
         ),

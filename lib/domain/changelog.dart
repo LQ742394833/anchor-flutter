@@ -49,6 +49,22 @@ const Map<String, String> kChangelogTypeLabel = <String, String>{
 /// 更新日志（按版本倒序，首项为当前版本）。
 const List<ChangelogEntry> kChangelog = <ChangelogEntry>[
   ChangelogEntry(
+    version: '1.9.2',
+    date: '2026-12-26',
+    title: '关于页折叠历史 + 启动自动升级 + 日程更紧凑 + 知识星球顶栏 + 圆形悬浮按钮 + 热力图对齐原型',
+    items: <ChangelogItem>[
+      ChangelogItem(type: 'feat', text: '关于锚点页只保留当前版本与最新版本（含更新卡），以往历史版本收进不显眼的「更多 · 历史版本」折叠入口'),
+      ChangelogItem(type: 'feat', text: '每次启动检查更新：发现新版本且未被忽略时自动进入「关于锚点」页并直接开始下载安装，不再需要手动点检查更新'),
+      ChangelogItem(type: 'opt', text: '日程页日历更紧凑并默认只显示本周（月历不再出现整行空白周），下方任务区可见高度明显增加'),
+      ChangelogItem(type: 'fix', text: '知识星球顶栏重排为两行，标题不再被返回按钮与工具按钮挤压遮挡；横竖屏切换图标随状态对调'),
+      ChangelogItem(type: 'feat', text: '待办 / 知识库 / 随手记 / 复盘右下角悬浮按钮统一为更小的正圆按钮，知识库图标改为加号'),
+      ChangelogItem(type: 'opt', text: '复盘完整热力图对齐原型：14 列小方块、无日期数字、4 档填充、少/多图例，默认显示最近两周'),
+      ChangelogItem(type: 'feat', text: '待办视图切换条加入滑动指示动画与触感反馈；状态看板与项目看板改为整屏横向滑动、邻页风琴缩放并带底部页码索引'),
+      ChangelogItem(type: 'fix', text: '知识库检索无结果时不再渲染空卡片，直接提示未找到匹配的文档'),
+      ChangelogItem(type: 'opt', text: '与 PWA 移动端版本号统一为 1.9.2'),
+    ],
+  ),
+  ChangelogEntry(
     version: '1.9.1',
     date: '2026-12-25',
     title: '设置全屏化 + 页签切换顺滑 + 卡片投影减淡 + 知识库行回归',

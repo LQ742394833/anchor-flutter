@@ -120,16 +120,18 @@ class _ScheduleTabState extends ConsumerState<ScheduleTab> {
           ),
         ),
 
-        // Calendar grid
+        // Calendar grid（更紧凑：格高约为格宽的 1/1.35，间距收窄到 2，周视图下方能露出更多任务）
         Container(
-          padding: const EdgeInsets.all(6),
+          padding: const EdgeInsets.all(4),
           decoration: anchorCardDecoration(context, radius: 16),
           child: GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 7,
-              childAspectRatio: 0.92,
+              mainAxisSpacing: 2,
+              crossAxisSpacing: 2,
+              childAspectRatio: 1.35,
             ),
             itemCount: dates.length,
             itemBuilder: (_, i) {
@@ -145,51 +147,60 @@ class _ScheduleTabState extends ConsumerState<ScheduleTab> {
                 borderRadius: BorderRadius.circular(10),
                 onTap: () => setState(() => _selectedDate = d),
                 child: Container(
-                  margin: const EdgeInsets.all(2),
+                  margin: const EdgeInsets.all(1),
                   decoration: BoxDecoration(
                     color: isSelected
                         ? t.accent
                         : (isToday ? t.accentSoft : Colors.transparent),
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(9),
                   ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        dayNum.startsWith('0') ? dayNum.substring(1) : dayNum,
-                        style: TextStyle(
-                          color: isSelected
-                              ? t.accentInk
-                              : (inMonth ? t.text1 : t.text4),
-                          fontSize: 13.5,
-                          fontWeight: (isSelected || isToday) ? FontWeight.w700 : FontWeight.w500,
-                        ),
+                  // 格子压矮后用 FittedBox 兜底：极端小屏/大字号下自动等比缩小，不溢出
+                  child: Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            dayNum.startsWith('0') ? dayNum.substring(1) : dayNum,
+                            style: TextStyle(
+                              color: isSelected
+                                  ? t.accentInk
+                                  : (inMonth ? t.text1 : t.text4),
+                              fontSize: 13,
+                              height: 1.15,
+                              fontWeight: (isSelected || isToday) ? FontWeight.w700 : FontWeight.w500,
+                            ),
+                          ),
+                          if (state.uiPrefs.lang == 'zh' && lunar != null)
+                            Text(
+                              lunar.shortLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: isSelected
+                                    ? t.accentInk.withValues(alpha: 0.85)
+                                    : (inMonth ? t.text3 : t.text4),
+                                fontSize: 9,
+                                height: 1.15,
+                              ),
+                            ),
+                          if (stat != null) ...[
+                            const SizedBox(height: 2),
+                            Container(
+                              width: 4,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: isSelected
+                                    ? t.accentInk
+                                    : (stat.done == stat.total ? t.statusGreen : t.accent),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                      if (state.uiPrefs.lang == 'zh' && lunar != null)
-                        Text(
-                          lunar.shortLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: isSelected
-                                ? t.accentInk.withValues(alpha: 0.85)
-                                : (inMonth ? t.text3 : t.text4),
-                            fontSize: 9.5,
-                          ),
-                        ),
-                      const SizedBox(height: 2),
-                      if (stat != null)
-                        Container(
-                          width: 5,
-                          height: 5,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: isSelected
-                                ? t.accentInk
-                                : (stat.done == stat.total ? t.statusGreen : t.accent),
-                          ),
-                        ),
-                    ],
+                    ),
                   ),
                 ),
               );

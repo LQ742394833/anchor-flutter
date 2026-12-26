@@ -32,7 +32,21 @@ enum _SettingsPage { main, theme, font, storage, about }
 /// 协作对象：`anchor_app.dart`（顶部设置按钮 push 本页）、`sync_sheet.dart` / `trash_sheet.dart`（子弹层）、
 /// `liquid_glass.dart`（`AnchorSquareIconButton` 方形圆角图标按钮）。
 class SettingsSheet extends ConsumerStatefulWidget {
-  const SettingsSheet({super.key});
+  const SettingsSheet({
+    super.key,
+    this.openAbout = false,
+    this.autoStartUpdate = false,
+    this.initialUpdate,
+  });
+
+  /// 是否直接进入「关于锚点」子页（启动时命中新版本自动跳转用）
+  final bool openAbout;
+
+  /// 是否在打开后自动开始下载安装（配合 [initialUpdate] 使用，只触发一次）
+  final bool autoStartUpdate;
+
+  /// 启动时静默检查到的更新结果；由调用方传入，避免设置页再查一次或漏查
+  final UpdateCheckResult? initialUpdate;
 
   @override
   ConsumerState<SettingsSheet> createState() => _SettingsSheetState();
@@ -47,12 +61,38 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
   String? _updateMessage;
   /// 历史版本列表中展开的版本号（null 表示全部折叠）
   String? _expandedVersion;
+  /// 「关于锚点」页底部的「历史版本」折叠入口是否展开（默认折叠，只展示当前版本/更新卡）
+  bool _historyExpanded = false;
+  /// 自动升级是否已触发过（保证只触发一次）
+  bool _autoUpdateTriggered = false;
 
   @override
   void initState() {
     super.initState();
+    final preset = widget.initialUpdate;
+    if (widget.openAbout) {
+      // 启动自动更新直达：直接落在「关于锚点」页
+      _page = _SettingsPage.about;
+    }
+    if (preset != null) {
+      // 调用方已检查过更新：直接复用结果，不再重复请求
+      _latestUpdate = preset;
+    }
     _loadStats();
-    _silentCheckUpdate();
+    if (preset == null) {
+      _silentCheckUpdate();
+    } else if (widget.autoStartUpdate &&
+        Platform.isAndroid &&
+        preset.available &&
+        preset.downloadUrl.isNotEmpty) {
+      // 首帧后再触发下载安装（此时 context / ref 已就绪），只触发一次
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _autoUpdateTriggered) return;
+        _autoUpdateTriggered = true;
+        final s = AnchorStrings(ref.read(workbenchProvider).uiPrefs.lang);
+        _onDownloadAndInstall(s);
+      });
+    }
   }
 
   /// 静默检查更新（仅 Android）：抽屉打开时问一次，有新版本就点亮「关于锚点」红点并展示升级卡；
@@ -828,11 +868,41 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
         ),
       ],
 
-      const SizedBox(height: 18),
+      const SizedBox(height: 6),
 
-      // 历史版本：折叠列表，当前版本带圆点标记
-      _SectionLabel(s.t('历史版本', 'Version History')),
-      ...kChangelog.map((entry) => _buildChangelogEntry(context, entry, s)),
+      // 历史版本默认折叠：只留一行不显眼的小字入口，展开后才渲染完整历史（当前版本带圆点标记）
+      Center(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => setState(() => _historyExpanded = !_historyExpanded),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  _historyExpanded
+                      ? s.t('收起 · 历史版本', 'Less · Version History')
+                      : s.t('更多 · 历史版本', 'More · Version History'),
+                  style: TextStyle(color: t.text4, fontSize: 11.5, fontWeight: FontWeight.w500),
+                ),
+                const SizedBox(width: 2),
+                Icon(
+                  _historyExpanded ? LucideIcons.chevronUp : LucideIcons.chevronDown,
+                  size: 13,
+                  color: t.text4,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+
+      if (_historyExpanded) ...[
+        const SizedBox(height: 10),
+        _SectionLabel(s.t('历史版本', 'Version History')),
+        ...kChangelog.map((entry) => _buildChangelogEntry(context, entry, s)),
+      ],
 
       const SizedBox(height: 18),
       Center(

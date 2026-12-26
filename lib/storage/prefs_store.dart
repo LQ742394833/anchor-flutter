@@ -13,7 +13,7 @@ class UiPrefs {
     this.fontScale = 'md', // 'sm' | 'md' | 'lg' | 'xl'
     this.lang = 'zh', // 'zh' | 'en'
     this.activeTab = AnchorTab.knowledge,
-    this.compactWeek = false,
+    this.compactWeek = true,
     this.tasksViewMode = 'list', // 'list' | 'status' | 'project'
     this.remindersEnabled = false,
     this.hapticsEnabled = true,
@@ -116,7 +116,7 @@ class PrefsStore {
       fontScale: prefs.getString(_kFontScale) ?? 'md',
       lang: prefs.getString(_kLang) ?? 'zh',
       activeTab: activeTab,
-      compactWeek: prefs.getBool(_kCompactWeek) ?? false,
+      compactWeek: prefs.getBool(_kCompactWeek) ?? true,
       tasksViewMode: prefs.getString(_kTasksViewMode) ?? 'list',
       remindersEnabled: prefs.getBool(_kRemindersEnabled) ?? false,
       hapticsEnabled: prefs.getBool(_kHapticsEnabled) ?? true,

@@ -7,7 +7,7 @@
 ```text
 d:\workspace\anchor\
 ├── anchor\           # PC 端（Tauri + React，零侵入）
-├── anchor-pwa\       # 移动端 PWA + Capacitor 版（线上可用基线 v1.9.1）
+├── anchor-pwa\       # 移动端 PWA + Capacitor 版（线上可用基线 v1.9.2）
 └── anchor-flutter\   # 本仓库：移动端 Flutter 原生版（Android + iOS）
 ```
 
@@ -17,7 +17,7 @@ d:\workspace\anchor\
 - 架构与可行性评估：[docs/FLUTTER_MIGRATION.md](./docs/FLUTTER_MIGRATION.md)
 - 分阶段迁移与验收清单：[docs/FLUTTER_CHECKLIST.md](./docs/FLUTTER_CHECKLIST.md)
 
-### 等价基线规格与视觉参考（v1.9.1 全量对齐）
+### 等价基线规格与视觉参考（v1.9.2 全量对齐）
 - 功能清单与交互细节：[docs/FEATURES.md](./docs/FEATURES.md)
 - 仓库分片与数据契约：[docs/DATA-MODEL.md](./docs/DATA-MODEL.md)
 - 同步协议与三数据源映射：[docs/SYNC-PROTOCOL.md](./docs/SYNC-PROTOCOL.md)
@@ -27,4 +27,4 @@ d:\workspace\anchor\
 
 ## 当前阶段
 
-- **状态**：v1.9.1 已发布（Android 签名 APK 走 GitHub Releases，iOS 走 Codemagic/本地 Xcode 构建）；本轮完成设置全屏页、页签切换卡顿修复（去掉整页淡入缩放 + 壳层局部页签状态）、卡片投影减淡、关闭/返回按钮方形圆角化、知识库行回退为分组卡片，测试 73 用例全绿。分阶段进度见 [docs/FLUTTER_CHECKLIST.md](./docs/FLUTTER_CHECKLIST.md)。
+- **状态**：v1.9.2 已发布（Android 签名 APK 走 GitHub Releases，iOS 走 Codemagic/本地 Xcode 构建）；本轮完成关于页折叠历史版本、启动自动检查更新直达升级、日程更紧凑且默认本周、知识星球顶栏重排与横竖屏图标对调、四页圆形小悬浮按钮、复盘热力图对齐原型、待办视图切换动画与看板整屏风琴分页、知识库检索空态去空卡片，测试 73 用例全绿。分阶段进度见 [docs/FLUTTER_CHECKLIST.md](./docs/FLUTTER_CHECKLIST.md)。

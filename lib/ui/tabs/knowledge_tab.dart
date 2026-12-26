@@ -369,7 +369,19 @@ class _KnowledgeTabState extends ConsumerState<KnowledgeTab> {
                         label: Text(s.setSyncEntry),
                       ),
                     )
-                  : ListView(
+                  : flatMatches != null && flatMatches.isEmpty
+                      // 检索无命中：不渲染空的立体卡片，直接居中提示一行文案
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(24, 0, 24, 80),
+                            child: Text(
+                              s.t('未找到匹配的文档', 'No matching documents'),
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: t.text3, fontSize: 13.5),
+                            ),
+                          ),
+                        )
+                      : ListView(
                       padding: const EdgeInsets.fromLTRB(16, 2, 16, 110),
                       children: [
                         // Pinned section in a single sleek grouped card
@@ -457,10 +469,16 @@ class _KnowledgeTabState extends ConsumerState<KnowledgeTab> {
           bottom: 94,
           child: ScaleOnPress(
             pressedScale: 0.90,
-            child: FloatingActionButton(
-              heroTag: 'fab_kb',
-              onPressed: () => _createNewDoc(s),
-              child: const Icon(LucideIcons.filePlus, size: 20),
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: FloatingActionButton(
+                heroTag: 'fab_kb',
+                shape: const CircleBorder(),
+                elevation: 3,
+                onPressed: () => _createNewDoc(s),
+                child: const Icon(LucideIcons.plus, size: 21),
+              ),
             ),
           ),
         ),

@@ -231,10 +231,10 @@ class _TasksTabState extends ConsumerState<TasksTab> {
               ),
             ),
 
-            // Full-width 3-segment frosted glass switcher (列表 / 状态看板 / 项目看板)
+            // 3 段切换条（列表 / 状态看板 / 项目看板）：带滑动指示条动画 + 触感反馈的自定义分段控件
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-              child: LiquidSegmentedBar<String>(
+              child: _TasksViewSwitch(
                 value: viewMode,
                 options: [
                   (key: 'list', label: s.t('列表', 'List')),
@@ -259,22 +259,18 @@ class _TasksTabState extends ConsumerState<TasksTab> {
               )
             else if (viewMode == 'status')
               Expanded(
-                child: _buildStatusBoard(
-                  context: context,
+                child: _StatusBoardPager(
                   activeTasks: activeTasks,
                   projectById: projectById,
-                  today: state.today,
                   s: s,
                   notifier: notifier,
                 ),
               )
             else
               Expanded(
-                child: _buildProjectBoard(
-                  context: context,
+                child: _ProjectBoardPager(
                   activeTasks: activeTasks,
                   activeProjects: activeProjects,
-                  today: state.today,
                   s: s,
                   notifier: notifier,
                 ),
@@ -287,16 +283,22 @@ class _TasksTabState extends ConsumerState<TasksTab> {
           bottom: 94,
           child: ScaleOnPress(
             pressedScale: 0.90,
-            child: FloatingActionButton(
-              heroTag: 'fab_tasks',
-              onPressed: () => showAnchorSheet<void>(
-                context: context,
-                builder: (_) => TaskEditorSheet(
-                  initialDue: _filter == _TaskFilter.today ? state.today : '',
-                  initialProjectId: _projectId,
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: FloatingActionButton(
+                heroTag: 'fab_tasks',
+                shape: const CircleBorder(),
+                elevation: 3,
+                onPressed: () => showAnchorSheet<void>(
+                  context: context,
+                  builder: (_) => TaskEditorSheet(
+                    initialDue: _filter == _TaskFilter.today ? state.today : '',
+                    initialProjectId: _projectId,
+                  ),
                 ),
+                child: const Icon(LucideIcons.plus, size: 21),
               ),
-              child: const Icon(LucideIcons.plus, size: 22),
             ),
           ),
         ),
@@ -487,263 +489,6 @@ class _TasksTabState extends ConsumerState<TasksTab> {
                 ),
         ),
       ],
-    );
-  }
-
-  Widget _buildStatusBoard({
-    required BuildContext context,
-    required List<Task> activeTasks,
-    required Map<String, Project> projectById,
-    required String today,
-    required AnchorStrings s,
-    required WorkbenchNotifier notifier,
-  }) {
-    final t = context.tokens;
-    return ListView.separated(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 104),
-      itemCount: kTaskStatusOrder.length,
-      separatorBuilder: (_, _) => const SizedBox(width: 12),
-      itemBuilder: (_, colIdx) {
-        final st = kTaskStatusOrder[colIdx];
-        final colTasks = activeTasks.where((e) => e.status == st).toList();
-        final nextStatus = colIdx + 1 < kTaskStatusOrder.length
-            ? kTaskStatusOrder[colIdx + 1]
-            : null;
-        return Container(
-          width: 264,
-          decoration: BoxDecoration(
-            color: t.bgCardSolid,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: t.hairlineSoft),
-          ),
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-                child: Row(
-                  children: [
-                    Text(
-                      s.statusLabel(st),
-                      style: TextStyle(color: t.text1, fontSize: 14.5, fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(width: 6),
-                    Text('${colTasks.length}', style: TextStyle(color: t.text3, fontSize: 12)),
-                  ],
-                ),
-              ),
-              Divider(height: 1, color: t.hairlineSoft),
-              Expanded(
-                child: ListView.separated(
-                  padding: const EdgeInsets.all(10),
-                  itemCount: colTasks.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (_, i) {
-                    final task = colTasks[i];
-                    final proj = projectById[task.projectId];
-                    return InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () => showAnchorSheet<void>(
-                        context: context,
-                        builder: (_) => TaskEditorSheet(initialTask: task),
-                      ),
-                      child: Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: t.surface,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: t.hairlineSoft),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              task.title,
-                              style: TextStyle(color: t.text1, fontSize: 13.5, fontWeight: FontWeight.w500),
-                            ),
-                            const SizedBox(height: 6),
-                            Row(
-                              children: [
-                                Text(
-                                  'P${task.prio}${proj != null ? ' · ${proj.name}' : ''}',
-                                  style: TextStyle(color: t.text3, fontSize: 11),
-                                ),
-                                const Spacer(),
-                                if (nextStatus != null)
-                                  InkWell(
-                                    onTap: () => notifier.setTaskStatus(task.id, nextStatus),
-                                    child: Text(
-                                      '→ ${s.statusLabel(nextStatus)}',
-                                      style: TextStyle(color: t.accent, fontSize: 11, fontWeight: FontWeight.w700),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildProjectBoard({
-    required BuildContext context,
-    required List<Task> activeTasks,
-    required List<Project> activeProjects,
-    required String today,
-    required AnchorStrings s,
-    required WorkbenchNotifier notifier,
-  }) {
-    final t = context.tokens;
-    if (activeProjects.isEmpty) {
-      return AnchorEmptyState(
-        icon: LucideIcons.folderKanban,
-        message: s.t('暂无项目，可在新建待办时快速创建项目', 'No projects yet. Create one inside Task Editor.'),
-      );
-    }
-
-    return ListView.separated(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 104),
-      itemCount: activeProjects.length,
-      separatorBuilder: (_, _) => const SizedBox(width: 12),
-      itemBuilder: (_, idx) {
-        final proj = activeProjects[idx];
-        final pColor = projectColorToFlutter(proj.color);
-        final colTasks = activeTasks.where((e) => e.projectId == proj.id).toList();
-        final doneCount = colTasks.where((e) => e.done).length;
-        final ratio = colTasks.isEmpty ? 0.0 : doneCount / colTasks.length;
-
-        return Container(
-          width: 264,
-          decoration: BoxDecoration(
-            color: t.bgCardSolid,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: t.hairlineSoft),
-          ),
-          child: Column(
-            children: [
-              Container(
-                height: 3,
-                decoration: BoxDecoration(
-                  color: pColor,
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 10, 8, 6),
-                child: Row(
-                  children: [
-                    Container(width: 8, height: 8, decoration: BoxDecoration(color: pColor, shape: BoxShape.circle)),
-                    const SizedBox(width: 7),
-                    Expanded(
-                      child: Text(
-                        proj.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: t.text1, fontSize: 14.5, fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    Text('$doneCount/${colTasks.length}', style: TextStyle(color: t.text3, fontSize: 12)),
-                    IconButton(
-                      icon: Icon(LucideIcons.trash2, size: 14, color: t.text4),
-                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                      padding: EdgeInsets.zero,
-                      onPressed: () async {
-                        final ok = await showAnchorConfirm(
-                          context: context,
-                          title: s.delete,
-                          message: s.t('删除项目「${proj.name}」？（任务将保留并解除绑定）', 'Delete project "${proj.name}"? Tasks will be kept.'),
-                          confirmLabel: s.delete,
-                          cancelLabel: s.cancel,
-                          destructive: true,
-                        );
-                        if (ok) await notifier.softDeleteProject(proj.id);
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    value: ratio,
-                    minHeight: 4,
-                    backgroundColor: t.bgSubtle,
-                    valueColor: AlwaysStoppedAnimation<Color>(pColor),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Expanded(
-                child: ListView.separated(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  itemCount: colTasks.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (_, i) {
-                    final task = colTasks[i];
-                    return InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () => showAnchorSheet<void>(
-                        context: context,
-                        builder: (_) => TaskEditorSheet(initialTask: task),
-                      ),
-                      child: Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: t.surface,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: t.hairlineSoft),
-                        ),
-                        child: Row(
-                          children: [
-                            GestureDetector(
-                              onTap: () => notifier.toggleTaskDone(task.id),
-                              child: Icon(
-                                task.done ? LucideIcons.circleCheck : LucideIcons.circle,
-                                size: 17,
-                                color: task.done ? t.accent : prioColor(task.prio, t),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                task.title,
-                                style: TextStyle(
-                                  color: task.done ? t.text3 : t.text1,
-                                  fontSize: 13.5,
-                                  decoration: task.done ? TextDecoration.lineThrough : null,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-              TextButton.icon(
-                onPressed: () => showAnchorSheet<void>(
-                  context: context,
-                  builder: (_) => TaskEditorSheet(initialProjectId: proj.id),
-                ),
-                icon: Icon(LucideIcons.plus, size: 15, color: t.accent),
-                label: Text(s.newTask, style: TextStyle(color: t.accent, fontSize: 12.5)),
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 }
@@ -1041,6 +786,530 @@ class _MetaBadge extends StatelessWidget {
           Text(text, style: TextStyle(color: fg, fontSize: 11, fontWeight: FontWeight.w600)),
         ],
       ),
+    );
+  }
+}
+
+/// 待办视图切换条（列表 / 状态看板 / 项目看板）：
+/// 与底部导航一致的「滑动指示条 + 320ms easeOutCubic」动画，选中项用强调色，点击带触感反馈。
+/// 写回仍走 `updateUiPrefs`（保持原有持久化路径），不替换其它页面在用的 [LiquidSegmentedBar]。
+class _TasksViewSwitch extends StatelessWidget {
+  const _TasksViewSwitch({
+    required this.value,
+    required this.options,
+    required this.onChanged,
+  });
+
+  final String value;
+  final List<({String key, String label})> options;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final index = options.indexWhere((o) => o.key == value).clamp(0, options.length - 1);
+
+    return LiquidGlassSurface(
+      borderRadius: BorderRadius.circular(13),
+      blur: 14,
+      showShadow: false,
+      tint: t.bgCard.withValues(alpha: isDark ? 0.52 : 0.65),
+      padding: const EdgeInsets.all(3),
+      child: SizedBox(
+        height: 38,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final segWidth = box.maxWidth / options.length;
+            return Stack(
+              children: [
+                // 滑动指示条：与 anchor_app 底部导航滑块同一套时长与缓动曲线
+                AnimatedPositioned(
+                  duration: const Duration(milliseconds: 320),
+                  curve: Curves.easeOutCubic,
+                  left: segWidth * index,
+                  top: 0,
+                  bottom: 0,
+                  width: segWidth,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: t.lens.withValues(alpha: isDark ? 0.88 : 0.96),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: isDark ? Colors.white.withValues(alpha: 0.18) : t.hairline,
+                        width: 0.8,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.06),
+                          blurRadius: 6,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Row(
+                  children: options.map((opt) {
+                    final selected = opt.key == value;
+                    return Expanded(
+                      child: PressableScale(
+                        pressedScale: 0.94,
+                        // 点击即触发一次 HapticTap，已选中时不重复写偏好
+                        onTap: () {
+                          if (selected) return;
+                          onChanged(opt.key);
+                        },
+                        child: Center(
+                          child: AnimatedDefaultTextStyle(
+                            duration: const Duration(milliseconds: 200),
+                            curve: Curves.easeOutCubic,
+                            style: TextStyle(
+                              color: selected ? t.accent : t.text3,
+                              fontSize: 13,
+                              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                            ),
+                            child: Text(opt.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// 看板分页容器：整屏横向 [PageView]，每页一列（`viewportFraction: 0.88`），
+/// 邻页通过 `Transform.scale` + `Opacity` 做风琴过渡，底部页码圆点（当前页为加长胶囊，可点击跳转）。
+class _BoardPager extends StatefulWidget {
+  const _BoardPager({
+    required this.itemCount,
+    required this.pageBuilder,
+  });
+
+  final int itemCount;
+  final Widget Function(BuildContext context, int index) pageBuilder;
+
+  @override
+  State<_BoardPager> createState() => _BoardPagerState();
+}
+
+class _BoardPagerState extends State<_BoardPager> {
+  late final PageController _controller = PageController(viewportFraction: 0.88);
+  int _current = 0;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Column(
+      children: [
+        Expanded(
+          child: PageView.builder(
+            controller: _controller,
+            padEnds: true,
+            physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+            itemCount: widget.itemCount,
+            onPageChanged: (i) => setState(() => _current = i),
+            itemBuilder: (context, i) {
+              return AnimatedBuilder(
+                animation: _controller,
+                builder: (context, child) {
+                  // 按滚动进度计算与当前页的距离，驱动邻页风琴缩放与淡出
+                  var page = _current.toDouble();
+                  if (_controller.hasClients && _controller.position.haveDimensions) {
+                    page = _controller.page ?? page;
+                  }
+                  final delta = (page - i).abs().clamp(0.0, 1.0);
+                  final scale = 1.0 - 0.06 * delta;
+                  final opacity = 1.0 - 0.38 * delta;
+                  return Opacity(
+                    opacity: opacity,
+                    child: Transform.scale(scale: scale, child: child),
+                  );
+                },
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(6, 4, 6, 8),
+                  child: widget.pageBuilder(context, i),
+                ),
+              );
+            },
+          ),
+        ),
+        // 底部页码圆点：当前页为加长胶囊，点击可 animateToPage 跳转
+        Padding(
+          padding: const EdgeInsets.only(bottom: 86),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: List.generate(widget.itemCount, (i) {
+              final active = i == _current;
+              return PressableScale(
+                pressedScale: 0.9,
+                haptics: false,
+                onTap: () => _controller.animateToPage(
+                  i,
+                  duration: const Duration(milliseconds: 280),
+                  curve: Curves.easeOutCubic,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    width: active ? 18 : 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: active ? t.accent : t.text4.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 状态看板：4 个状态（待办 / 进行中 / 待确认 / 已完成）各占一页，整屏一列、左右滑动切换。
+class _StatusBoardPager extends StatelessWidget {
+  const _StatusBoardPager({
+    required this.activeTasks,
+    required this.projectById,
+    required this.s,
+    required this.notifier,
+  });
+
+  final List<Task> activeTasks;
+  final Map<String, Project> projectById;
+  final AnchorStrings s;
+  final WorkbenchNotifier notifier;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return _BoardPager(
+      itemCount: kTaskStatusOrder.length,
+      pageBuilder: (context, colIdx) {
+        final st = kTaskStatusOrder[colIdx];
+        final colTasks = activeTasks.where((e) => e.status == st).toList();
+        final nextStatus = colIdx + 1 < kTaskStatusOrder.length
+            ? kTaskStatusOrder[colIdx + 1]
+            : null;
+        return Container(
+          decoration: BoxDecoration(
+            color: t.bgCardSolid,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: t.hairlineSoft),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+                child: Row(
+                  children: [
+                    Text(
+                      s.statusLabel(st),
+                      style: TextStyle(color: t.text1, fontSize: 14.5, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(width: 6),
+                    Text('${colTasks.length}', style: TextStyle(color: t.text3, fontSize: 12)),
+                  ],
+                ),
+              ),
+              Divider(height: 1, color: t.hairlineSoft),
+              Expanded(
+                child: colTasks.isEmpty
+                    ? Center(
+                        child: Text(
+                          s.t('暂无待办', 'No tasks'),
+                          style: TextStyle(color: t.text4, fontSize: 12.5),
+                        ),
+                      )
+                    : ListView.separated(
+                        padding: const EdgeInsets.all(10),
+                        itemCount: colTasks.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        itemBuilder: (_, i) {
+                          final task = colTasks[i];
+                          final proj = projectById[task.projectId];
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => showAnchorSheet<void>(
+                              context: context,
+                              builder: (_) => TaskEditorSheet(initialTask: task),
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: t.surface,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: t.hairlineSoft),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    task.title,
+                                    style: TextStyle(color: t.text1, fontSize: 13.5, fontWeight: FontWeight.w500),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Row(
+                                    children: [
+                                      Text(
+                                        'P${task.prio}${proj != null ? ' · ${proj.name}' : ''}',
+                                        style: TextStyle(color: t.text3, fontSize: 11),
+                                      ),
+                                      const Spacer(),
+                                      if (nextStatus != null)
+                                        InkWell(
+                                          onTap: () => notifier.setTaskStatus(task.id, nextStatus),
+                                          child: Text(
+                                            '→ ${s.statusLabel(nextStatus)}',
+                                            style: TextStyle(color: t.accent, fontSize: 11, fontWeight: FontWeight.w700),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 项目看板：每个项目一列（无归属任务归入末尾「未分组」列），整屏一列、左右滑动切换。
+class _ProjectBoardPager extends StatelessWidget {
+  const _ProjectBoardPager({
+    required this.activeTasks,
+    required this.activeProjects,
+    required this.s,
+    required this.notifier,
+  });
+
+  final List<Task> activeTasks;
+  final List<Project> activeProjects;
+  final AnchorStrings s;
+  final WorkbenchNotifier notifier;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    if (activeProjects.isEmpty) {
+      return AnchorEmptyState(
+        icon: LucideIcons.folderKanban,
+        message: s.t('暂无项目，可在新建待办时快速创建项目', 'No projects yet. Create one inside Task Editor.'),
+      );
+    }
+    final projectIds = activeProjects.map((p) => p.id).toSet();
+    // 未绑定项目（或项目已删除）的活跃任务单独作为「未分组」列
+    final ungrouped = activeTasks.where((e) => e.projectId.isEmpty || !projectIds.contains(e.projectId)).toList();
+    final columnCount = activeProjects.length + (ungrouped.isEmpty ? 0 : 1);
+
+    return _BoardPager(
+      itemCount: columnCount,
+      pageBuilder: (context, idx) {
+        if (idx < activeProjects.length) {
+          final proj = activeProjects[idx];
+          return _buildProjectColumn(context, proj, activeTasks.where((e) => e.projectId == proj.id).toList());
+        }
+        // 未分组列
+        final c = t.statusGray;
+        return Container(
+          decoration: BoxDecoration(
+            color: t.bgCardSolid,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: t.hairlineSoft),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              Container(
+                height: 3,
+                decoration: BoxDecoration(
+                  color: c,
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+                child: Row(
+                  children: [
+                    Container(width: 8, height: 8, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        s.t('未分组', 'Ungrouped'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: t.text1, fontSize: 14.5, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    Text('${ungrouped.length}', style: TextStyle(color: t.text3, fontSize: 12)),
+                  ],
+                ),
+              ),
+              Expanded(child: _buildTaskList(context, ungrouped)),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildProjectColumn(BuildContext context, Project proj, List<Task> colTasks) {
+    final t = context.tokens;
+    final pColor = projectColorToFlutter(proj.color);
+    final doneCount = colTasks.where((e) => e.done).length;
+    final ratio = colTasks.isEmpty ? 0.0 : doneCount / colTasks.length;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: t.bgCardSolid,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: t.hairlineSoft),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          Container(
+            height: 3,
+            decoration: BoxDecoration(
+              color: pColor,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 8, 6),
+            child: Row(
+              children: [
+                Container(width: 8, height: 8, decoration: BoxDecoration(color: pColor, shape: BoxShape.circle)),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    proj.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: t.text1, fontSize: 14.5, fontWeight: FontWeight.w700),
+                  ),
+                ),
+                Text('$doneCount/${colTasks.length}', style: TextStyle(color: t.text3, fontSize: 12)),
+                IconButton(
+                  icon: Icon(LucideIcons.trash2, size: 14, color: t.text4),
+                  constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                  padding: EdgeInsets.zero,
+                  onPressed: () async {
+                    final ok = await showAnchorConfirm(
+                      context: context,
+                      title: s.delete,
+                      message: s.t('删除项目「${proj.name}」？（任务将保留并解除绑定）', 'Delete project "${proj.name}"? Tasks will be kept.'),
+                      confirmLabel: s.delete,
+                      cancelLabel: s.cancel,
+                      destructive: true,
+                    );
+                    if (ok) await notifier.softDeleteProject(proj.id);
+                  },
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: ratio,
+                minHeight: 4,
+                backgroundColor: t.bgSubtle,
+                valueColor: AlwaysStoppedAnimation<Color>(pColor),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Expanded(child: _buildTaskList(context, colTasks)),
+          TextButton.icon(
+            onPressed: () => showAnchorSheet<void>(
+              context: context,
+              builder: (_) => TaskEditorSheet(initialProjectId: proj.id),
+            ),
+            icon: Icon(LucideIcons.plus, size: 15, color: t.accent),
+            label: Text(s.newTask, style: TextStyle(color: t.accent, fontSize: 12.5)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 列内纵向滚动任务卡：点击打开编辑、勾选圆圈切换完成状态（交互保持原样）
+  Widget _buildTaskList(BuildContext context, List<Task> colTasks) {
+    final t = context.tokens;
+    return ListView.separated(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+      itemCount: colTasks.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (_, i) {
+        final task = colTasks[i];
+        return InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => showAnchorSheet<void>(
+            context: context,
+            builder: (_) => TaskEditorSheet(initialTask: task),
+          ),
+          child: Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: t.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: t.hairlineSoft),
+            ),
+            child: Row(
+              children: [
+                GestureDetector(
+                  onTap: () => notifier.toggleTaskDone(task.id),
+                  child: Icon(
+                    task.done ? LucideIcons.circleCheck : LucideIcons.circle,
+                    size: 17,
+                    color: task.done ? t.accent : prioColor(task.prio, t),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    task.title,
+                    style: TextStyle(
+                      color: task.done ? t.text3 : t.text1,
+                      fontSize: 13.5,
+                      decoration: task.done ? TextDecoration.lineThrough : null,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
