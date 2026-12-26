@@ -136,10 +136,10 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
     };
 
     final daily = _buildHeatmapSeries(period, p.doneTasks, state.today);
-    // 默认折叠显示最近 14 天（一行 14 格），展开后显示全部（最多 42 天）
-    final visibleHeatmap = _expandHeatmap || daily.length <= 14
+    // 默认折叠只显示最近 7 天（一行 7 格），展开后显示全部（28 天 = 4 行 × 7 列）
+    final visibleHeatmap = _expandHeatmap || daily.length <= 7
         ? daily
-        : daily.sublist(daily.length - 14);
+        : daily.sublist(daily.length - 7);
     final maxCount = daily.fold<int>(1, (m, d) => d.count > m ? d.count : m);
 
     final grans = [
@@ -400,11 +400,15 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
                   const SizedBox(height: 12),
                   GridView.builder(
                     shrinkWrap: true,
+                    // 嵌套在 ListView 里：清空 padding，否则继承 Scaffold 的 MediaQuery.padding.top
+                    // （AnchorShell 开了 extendBodyBehindAppBar，值等于顶栏高度），卡片顶部出现大片空白
+                    padding: EdgeInsets.zero,
+                    primary: false,
                     physics: const NeverScrollableScrollPhysics(),
                     gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 14,
-                      crossAxisSpacing: 4,
-                      mainAxisSpacing: 4,
+                      crossAxisCount: 7,
+                      crossAxisSpacing: 6,
+                      mainAxisSpacing: 6,
                       childAspectRatio: 1.0,
                     ),
                     itemCount: visibleHeatmap.length,
@@ -438,7 +442,7 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
                       );
                     },
                   ),
-                  if (daily.length > 14) ...[
+                  if (daily.length > 7) ...[
                     const SizedBox(height: 10),
                     Center(
                       child: InkWell(

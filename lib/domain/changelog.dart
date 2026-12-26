@@ -49,6 +49,20 @@ const Map<String, String> kChangelogTypeLabel = <String, String>{
 /// 更新日志（按版本倒序，首项为当前版本）。
 const List<ChangelogEntry> kChangelog = <ChangelogEntry>[
   ChangelogEntry(
+    version: '1.9.3',
+    date: '2026-12-26',
+    title: '启动升级改为居中进度弹框 + 日程/热力图去顶部空白 + 知识星球工具图标与回到中心 + 热力图默认一行 7 天',
+    items: <ChangelogItem>[
+      ChangelogItem(type: 'feat', text: '启动检测到新版本改为居中弹框：展示新版本号、当前版本与更新说明，点「立即更新」后在弹框内原地显示下载进度条与百分比，失败可重试；不再直接跳到关于锚点页'),
+      ChangelogItem(type: 'fix', text: '修复日程页月历卡片顶部、复盘热力图卡片顶部出现一整块空白的问题'),
+      ChangelogItem(type: 'feat', text: '知识星球横竖屏切换按钮换成「竖屏实线手机 + 右侧虚线横屏手机」图标；进入横屏后隐藏返回按钮，回到竖屏恢复显示'),
+      ChangelogItem(type: 'feat', text: '知识星球「回到中心」按钮换成圆环 + 四向内刻度的准星图标，点击后图谱按顶栏与底部缩放条/信息卡遮挡后的可见区域真正居中'),
+      ChangelogItem(type: 'opt', text: '知识星球顶栏功能按钮同一行排布并保留间隙，不再紧贴'),
+      ChangelogItem(type: 'opt', text: '复盘热力图默认只显示一行 7 天（一周），展开后按 7 列换行显示完整区间'),
+      ChangelogItem(type: 'opt', text: '与 PWA 移动端版本号统一为 1.9.3'),
+    ],
+  ),
+  ChangelogEntry(
     version: '1.9.2',
     date: '2026-12-26',
     title: '关于页折叠历史 + 启动自动升级 + 日程更紧凑 + 知识星球顶栏 + 圆形悬浮按钮 + 热力图对齐原型',

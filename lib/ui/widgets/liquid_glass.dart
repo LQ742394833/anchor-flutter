@@ -359,9 +359,27 @@ class AnchorSquareIconButton extends StatelessWidget {
     this.iconColor,
     this.backgroundColor,
     this.haptics = true,
-  });
+  }) : customIcon = null;
 
-  final IconData icon;
+  /// 自定义图标形态（不走 lucide 字体图标）：例如知识星球的横竖屏切换 / 聚焦准星，
+  /// 传入的 [customIcon] 由调用方自行按 [size] 绘制，颜色由调用方决定。
+  const AnchorSquareIconButton.custom({
+    super.key,
+    required Widget this.customIcon,
+    required this.onTap,
+    this.tooltip,
+    this.size = 36,
+    this.radius = 11,
+    this.iconSize = 17,
+    this.iconColor,
+    this.backgroundColor,
+    this.haptics = true,
+  }) : icon = null;
+
+  final IconData? icon;
+
+  /// 自定义图标：非空时忽略 [icon] / [iconSize]，直接作为按钮内容居中渲染
+  final Widget? customIcon;
   final VoidCallback? onTap;
 
   /// 无障碍描述 / 长按提示（同时作为语义标签）
@@ -387,16 +405,17 @@ class AnchorSquareIconButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final enabled = onTap != null;
+    final Widget inner = customIcon != null
+        ? customIcon!
+        : Icon(
+            icon ?? Icons.circle,
+            size: iconSize,
+            color: enabled ? (iconColor ?? t.text2) : t.text4,
+          );
     final child = SizedBox(
       width: size,
       height: size,
-      child: Center(
-        child: Icon(
-          icon,
-          size: iconSize,
-          color: enabled ? (iconColor ?? t.text2) : t.text4,
-        ),
-      ),
+      child: Center(child: inner),
     );
 
     final button = AnchorCardPressable(

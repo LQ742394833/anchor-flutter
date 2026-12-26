@@ -727,11 +727,19 @@ List<PlanetLayoutNode> layoutKnowledgePlanets(
 // ── Camera & Geometry Helpers ────────────────────────────────────────────────
 
 /// Computes a fit-all camera framing all [nodes] within the viewport.
+///
+/// [insetTop] / [insetBottom] / [insetLeft] / [insetRight] 为被顶栏、底部信息卡、
+/// 缩放条等悬浮控件遮挡的屏幕内边距（逻辑像素）。包围盒中心会映射到扣除遮挡后的
+/// **可见区域中心**，而不是整个画布中心，避免点击「回到中心」后图谱整体偏上/偏下。
 PlanetCameraState computeFitAllCamera(
   List<PlanetLayoutNode> nodes,
   double viewportWidth,
-  double viewportHeight,
-) {
+  double viewportHeight, {
+  double insetTop = 0,
+  double insetBottom = 0,
+  double insetLeft = 0,
+  double insetRight = 0,
+}) {
   if (nodes.isEmpty || viewportWidth <= 0 || viewportHeight <= 0) {
     return const PlanetCameraState(x: 0, y: 0, scale: 0.92);
   }
@@ -750,14 +758,17 @@ PlanetCameraState computeFitAllCamera(
 
   final worldW = math.max(240.0, maxX - minX + 160.0);
   final worldH = math.max(200.0, maxY - minY + 160.0);
-  final usableW = math.max(160.0, viewportWidth - 48.0);
-  final usableH = math.max(160.0, viewportHeight - 160.0);
+  final usableW = math.max(160.0, viewportWidth - insetLeft - insetRight - 40.0);
+  final usableH = math.max(140.0, viewportHeight - insetTop - insetBottom - 40.0);
   final rawScale = math.min(usableW / worldW, usableH / worldH);
   final scale = rawScale.clamp(kMinPlanetZoom, 1.25).toDouble();
 
+  // 可见区域中心（扣除顶栏 / 底部控件遮挡）；相机把包围盒中心落在该点
+  final centerX = insetLeft + (viewportWidth - insetLeft - insetRight) / 2;
+  final centerY = insetTop + (viewportHeight - insetTop - insetBottom) / 2;
   return PlanetCameraState(
-    x: (minX + maxX) / 2,
-    y: (minY + maxY) / 2,
+    x: (minX + maxX) / 2 + (viewportWidth / 2 - centerX) / scale,
+    y: (minY + maxY) / 2 + (viewportHeight / 2 - centerY) / scale,
     scale: scale,
   );
 }

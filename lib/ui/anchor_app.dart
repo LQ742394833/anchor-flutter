@@ -19,6 +19,7 @@ import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
 import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
 import 'package:anchor_mobile/ui/widgets/motion.dart';
+import 'package:anchor_mobile/ui/widgets/update_progress_dialog.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -109,8 +110,8 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
     super.dispose();
   }
 
-  /// 启动后 2 秒静默检查更新：命中新版本（未被忽略且有下载地址）时直接 push 设置页，
-  /// 落在「关于锚点」页并自动开始下载安装（更新卡显示进度），不再只弹横幅等用户点。
+  /// 启动后 2 秒静默检查更新：命中新版本（未被忽略且有下载地址）时弹出居中的升级进度弹框
+  /// （v1.9.3 起替代「直接跳转关于页」；点「立即更新」后原地显示下载进度条）。
   /// 离线 / 限流 / 未发布 Release / 已忽略版本均静默跳过，不打扰用户。
   void _scheduleSilentUpdateCheck() {
     if (!Platform.isAndroid) return;
@@ -122,16 +123,12 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
         final ignored = ref.read(workbenchProvider).uiPrefs.ignoredUpdateVersion;
         if (ignored == res.latestVersion) return;
         final navigator = Navigator.of(context);
-        // 避免重复压栈（例如检查期间用户已手动打开设置页）
+        // 避免重复压栈（例如检查期间用户已手动打开设置页 / 已有弹层）
         if (navigator.canPop()) return;
-        await navigator.push<void>(
-          MaterialPageRoute<void>(
-            builder: (_) => SettingsSheet(
-              openAbout: true,
-              autoStartUpdate: true,
-              initialUpdate: res,
-            ),
-          ),
+        await showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => UpdateProgressDialog(update: res),
         );
       } catch (_) {
         // 静默检查失败（离线 / 网络错误）：忽略

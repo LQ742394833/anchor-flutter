@@ -67,6 +67,14 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
   /// 当前是否已放开横屏（知识星球是全应用唯一允许横屏的页面）
   bool _landscapeEnabled = false;
 
+  /// 顶栏容器 key：用于测量实际高度，作为「回到中心」计算可见区域时的顶部遮挡
+  final GlobalKey _topBarKey = GlobalKey();
+
+  /// 当前是否处于横屏模式：用户主动切了横屏，或视口本身已横向（系统自动旋转）。
+  /// 横屏时隐藏顶栏的返回按钮，竖屏才显示。
+  bool get _isLandscapeMode =>
+      _landscapeEnabled || (_viewportSize.width > 0 && _viewportSize.width > _viewportSize.height);
+
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
 
@@ -250,9 +258,28 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
     return _layoutNodes.where((n) => n.totalDegree > 0).toList();
   }
 
+  /// 计算当前可见区域的遮挡内边距：顶部是悬浮顶栏（含安全区与 8px 外边距），
+  /// 底部是常驻缩放条（约 66）或选中星球时的信息卡（约 190）。
+  ({double top, double bottom}) _fitInsets() {
+    final mq = MediaQuery.of(context);
+    final box = _topBarKey.currentContext?.findRenderObject() as RenderBox?;
+    final barHeight = (box != null && box.hasSize) ? box.size.height : 88.0;
+    return (
+      top: mq.padding.top + 8 + barHeight,
+      bottom: _selectedPath != null ? 190.0 : 66.0,
+    );
+  }
+
   void _fitAll({bool animated = true}) {
     final targets = _visibleNodes.isNotEmpty ? _visibleNodes : _layoutNodes;
-    final cam = computeFitAllCamera(targets, _viewportSize.width, _viewportSize.height);
+    final insets = _fitInsets();
+    final cam = computeFitAllCamera(
+      targets,
+      _viewportSize.width,
+      _viewportSize.height,
+      insetTop: insets.top,
+      insetBottom: insets.bottom,
+    );
     _panVelocity = Offset.zero;
     if (animated) {
       _targetCamX = cam.x;
@@ -521,6 +548,7 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
                     // 顶栏分两行：第一行 = 返回按钮 + 标题&副标题（完整可读，不被工具按钮挤压）；
                     // 第二行 = 6 个工具按钮横向排布，小屏可横向滚动不溢出。
                     LiquidGlassSurface(
+                      key: _topBarKey,
                       borderRadius: BorderRadius.circular(18),
                       blur: 18,
                       padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
@@ -530,13 +558,16 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
                         children: [
                           Row(
                             children: [
-                              AnchorSquareIconButton(
-                                icon: LucideIcons.arrowLeft,
-                                tooltip: s.close,
-                                iconSize: 18,
-                                onTap: () => Navigator.of(context).pop(),
-                              ),
-                              const SizedBox(width: 8),
+                              // 横屏模式隐藏返回按钮，竖屏才显示（横屏顶栏空间留给标题与工具按钮）
+                              if (!_isLandscapeMode) ...[
+                                AnchorSquareIconButton(
+                                  icon: LucideIcons.arrowLeft,
+                                  tooltip: s.close,
+                                  iconSize: 18,
+                                  onTap: () => Navigator.of(context).pop(),
+                                ),
+                                const SizedBox(width: 8),
+                              ],
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -573,10 +604,14 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
                             scrollDirection: Axis.horizontal,
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
+                              spacing: 6,
                               children: [
-                                // 竖屏时显示顺时针（进入横屏），横屏时显示逆时针（恢复竖屏）
+                                // 横竖屏切换：实线竖屏矩形 + 虚线横屏矩形（参考设计图）
                                 _ControlIconBtn(
-                                  icon: _landscapeEnabled ? LucideIcons.rotateCcw : LucideIcons.rotateCw,
+                                  customIcon: RotateDeviceGlyph(
+                                    size: 17,
+                                    color: _landscapeEnabled ? t.accent : t.text2,
+                                  ),
                                   tooltip: _landscapeEnabled
                                       ? s.t('恢复竖屏', 'Portrait')
                                       : s.t('切换横屏', 'Landscape'),
@@ -617,9 +652,10 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
                                     });
                                   },
                                 ),
+                                // 回到中心（聚焦）：圆环 + 四向内刻度准星
                                 _ControlIconBtn(
-                                  icon: LucideIcons.maximize2,
-                                  tooltip: s.t('全图', 'Fit All'),
+                                  customIcon: FocusCenterGlyph(size: 17, color: t.text2),
+                                  tooltip: s.t('回到中心', 'Center Focus'),
                                   active: false,
                                   onPressed: () => _fitAll(animated: true),
                                 ),
@@ -917,14 +953,19 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
 
 class _ControlIconBtn extends StatelessWidget {
   const _ControlIconBtn({
-    required this.icon,
+    this.icon,
+    this.customIcon,
     required this.tooltip,
     required this.active,
     required this.onPressed,
     this.loading = false,
-  });
+  }) : assert(icon != null || customIcon != null, '_ControlIconBtn 需要 icon 或 customIcon 之一');
 
-  final IconData icon;
+  /// lucide 字体图标；传了 [customIcon] 时忽略
+  final IconData? icon;
+
+  /// 自定义自绘图标（横竖屏切换 / 聚焦准星），非空时优先于 [icon]
+  final Widget? customIcon;
   final String tooltip;
   final bool active;
   final VoidCallback? onPressed;
@@ -945,8 +986,19 @@ class _ControlIconBtn extends StatelessWidget {
         iconColor: t.accent,
       );
     }
+    if (customIcon != null) {
+      return AnchorSquareIconButton.custom(
+        customIcon: customIcon!,
+        tooltip: tooltip,
+        size: 32,
+        radius: 10,
+        onTap: onPressed,
+        backgroundColor: active ? t.accentSoft : null,
+        iconColor: active ? t.accent : t.text2,
+      );
+    }
     return AnchorSquareIconButton(
-      icon: icon,
+      icon: icon!,
       tooltip: tooltip,
       size: 32,
       iconSize: 15,
@@ -955,6 +1007,126 @@ class _ControlIconBtn extends StatelessWidget {
       backgroundColor: active ? t.accentSoft : null,
       iconColor: active ? t.accent : t.text2,
     );
+  }
+}
+
+/// 横竖屏切换图标：左侧实线竖屏矩形（带底部按键点）+ 右侧虚线横屏矩形（对齐 PWA `RotateDeviceIcon`）
+class RotateDeviceGlyph extends StatelessWidget {
+  const RotateDeviceGlyph({super.key, this.size = 17, required this.color});
+
+  final double size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(painter: _RotateDevicePainter(color)),
+    );
+  }
+}
+
+class _RotateDevicePainter extends CustomPainter {
+  const _RotateDevicePainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width / 24.0;
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.9 * s
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..isAntiAlias = true;
+
+    // 竖屏手机：实线圆角矩形 + 底部按键短线
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTRB(3 * s, 3 * s, 11.5 * s, 21 * s),
+        Radius.circular(2 * s),
+      ),
+      stroke,
+    );
+    canvas.drawLine(Offset(6.4 * s, 17.6 * s), Offset(8.1 * s, 17.6 * s), stroke);
+
+    // 横屏手机：右侧虚线圆角矩形
+    final dashed = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTRB(13.2 * s, 7.5 * s, 21.2 * s, 18 * s),
+          Radius.circular(1.8 * s),
+        ),
+      );
+    _drawDashedPath(canvas, dashed, stroke, dash: 2.4 * s, gap: 2.2 * s);
+  }
+
+  @override
+  bool shouldRepaint(covariant _RotateDevicePainter oldDelegate) => oldDelegate.color != color;
+}
+
+/// 回到中心（聚焦）图标：圆环 + 上下左右四个向内刻度线（准星，对齐 PWA `FocusCenterIcon`）
+class FocusCenterGlyph extends StatelessWidget {
+  const FocusCenterGlyph({super.key, this.size = 17, required this.color});
+
+  final double size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(painter: _FocusCenterPainter(color)),
+    );
+  }
+}
+
+class _FocusCenterPainter extends CustomPainter {
+  const _FocusCenterPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width / 24.0;
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.9 * s
+      ..strokeCap = StrokeCap.round
+      ..isAntiAlias = true;
+
+    canvas.drawCircle(Offset(12 * s, 12 * s), 7 * s, stroke);
+    // 四向内刻度：上 / 下 / 左 / 右各一条短线
+    canvas.drawLine(Offset(12 * s, 2.8 * s), Offset(12 * s, 6.2 * s), stroke);
+    canvas.drawLine(Offset(12 * s, 17.8 * s), Offset(12 * s, 21.2 * s), stroke);
+    canvas.drawLine(Offset(2.8 * s, 12 * s), Offset(6.2 * s, 12 * s), stroke);
+    canvas.drawLine(Offset(17.8 * s, 12 * s), Offset(21.2 * s, 12 * s), stroke);
+  }
+
+  @override
+  bool shouldRepaint(covariant _FocusCenterPainter oldDelegate) => oldDelegate.color != color;
+}
+
+/// 沿路径画虚线（用于横屏手机虚框）：按 dash / gap 逐段抽取路径
+void _drawDashedPath(
+  Canvas canvas,
+  Path path,
+  Paint paint, {
+  required double dash,
+  required double gap,
+}) {
+  for (final metric in path.computeMetrics()) {
+    var distance = 0.0;
+    while (distance < metric.length) {
+      final next = math.min(distance + dash, metric.length);
+      canvas.drawPath(metric.extractPath(distance, next), paint);
+      distance = next + gap;
+    }
   }
 }
 

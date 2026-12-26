@@ -203,6 +203,30 @@ Real link: [Real](./real.md).
       expect(cam.scale, inInclusiveRange(kMinPlanetZoom, kMaxPlanetZoom));
       expect(cam.x.isFinite && cam.y.isFinite, isTrue);
 
+      // 传入顶栏/底部控件遮挡后：包围盒中心应落在扣除遮挡后的可见区域中心
+      // 与 computeFitAllCamera 同口径取带 radius + 环/外包留白的包围盒
+      var bboxMinY = double.infinity;
+      var bboxMaxY = double.negativeInfinity;
+      for (final n in layout) {
+        final pad = n.radius + (n.hasRing ? 28.0 : 16.0);
+        if (n.baseY - pad < bboxMinY) bboxMinY = n.baseY - pad;
+        if (n.baseY + pad > bboxMaxY) bboxMaxY = n.baseY + pad;
+      }
+      final bboxCenterY = (bboxMinY + bboxMaxY) / 2;
+      final insetCam = computeFitAllCamera(
+        layout,
+        390,
+        844,
+        insetTop: 120,
+        insetBottom: 60,
+      );
+      expect(insetCam.scale, inInclusiveRange(kMinPlanetZoom, kMaxPlanetZoom));
+      // 可见纵向范围 [120, 784]，中心 = 452（画布中心 422 下移 30）
+      final insetScreenY = (bboxCenterY - insetCam.y) * insetCam.scale + 844 / 2;
+      expect(insetScreenY, closeTo(452, 0.01));
+      final plainScreenY = (bboxCenterY - cam.y) * cam.scale + 844 / 2;
+      expect(plainScreenY, closeTo(422, 0.01));
+
       // Verify minimum neighbor spacing is non-degenerate
       var collapsedPairs = 0;
       for (var i = 0; i < 60; i++) {

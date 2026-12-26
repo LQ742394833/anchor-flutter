@@ -126,6 +126,11 @@ class _ScheduleTabState extends ConsumerState<ScheduleTab> {
           decoration: anchorCardDecoration(context, radius: 16),
           child: GridView.builder(
             shrinkWrap: true,
+            // 嵌套在 ListView 里：必须清空 padding，否则会继承外层 Scaffold 的
+            // MediaQuery.padding.top（AnchorShell 开了 extendBodyBehindAppBar，值等于顶栏高度），
+            // 卡片顶部出现一整块空白（v1.9.3 修复）
+            padding: EdgeInsets.zero,
+            primary: false,
             physics: const NeverScrollableScrollPhysics(),
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 7,
