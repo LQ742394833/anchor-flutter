@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:anchor_mobile/domain/changelog.dart';
 import 'package:anchor_mobile/l10n/strings.dart';
 import 'package:anchor_mobile/services/app_updater.dart';
+import 'package:anchor_mobile/services/storage_stats.dart';
 import 'package:anchor_mobile/store/workbench_notifier.dart';
 import 'package:anchor_mobile/sync/repo_path.dart';
 import 'package:anchor_mobile/theme/anchor_tokens.g.dart';
@@ -35,15 +36,11 @@ class SettingsSheet extends ConsumerStatefulWidget {
   const SettingsSheet({
     super.key,
     this.openAbout = false,
-    this.autoStartUpdate = false,
     this.initialUpdate,
   });
 
-  /// 是否直接进入「关于锚点」子页（启动时命中新版本自动跳转用）
+  /// 是否直接进入「关于锚点」子页（启动检测到新版本跳转用）
   final bool openAbout;
-
-  /// 是否在打开后自动开始下载安装（配合 [initialUpdate] 使用，只触发一次）
-  final bool autoStartUpdate;
 
   /// 启动时静默检查到的更新结果；由调用方传入，避免设置页再查一次或漏查
   final UpdateCheckResult? initialUpdate;
@@ -54,44 +51,48 @@ class SettingsSheet extends ConsumerStatefulWidget {
 
 class _SettingsSheetState extends ConsumerState<SettingsSheet> {
   _SettingsPage _page = _SettingsPage.main;
-  ({int docsCount, int docsBytes, int blobsCount, int blobsBytes})? _cacheStats;
+
+  /// 缓存分类统计（v1.9.4：docs / pdf / asset / runtime 四类 + 脏文档数）
+  ({
+    int docsCount,
+    int docsBytes,
+    int dirtyDocs,
+    int pdfCount,
+    int pdfBytes,
+    int assetCount,
+    int assetBytes,
+    int runtimeCount,
+    int runtimeBytes,
+  })? _cacheStats;
+
+  /// 设备存储占用分布（仅 Android 原生通道可用；null 时隐藏分布卡）
+  DeviceStorageStats? _deviceStats;
   bool _checkingUpdate = false;
   double? _downloadProgress;
   UpdateCheckResult? _latestUpdate;
   String? _updateMessage;
-  /// 历史版本列表中展开的版本号（null 表示全部折叠）
-  String? _expandedVersion;
-  /// 「关于锚点」页底部的「历史版本」折叠入口是否展开（默认折叠，只展示当前版本/更新卡）
-  bool _historyExpanded = false;
-  /// 自动升级是否已触发过（保证只触发一次）
-  bool _autoUpdateTriggered = false;
+  /// 是否已手动检测过一次（用于「检测新版本」行右侧状态文案）
+  bool _checkedOnce = false;
+  /// 更新卡是否展开：默认展开，点「暂不更新」折叠（不写忽略版本，下次仍提示）
+  bool _updateCardExpanded = true;
+  /// 存储空间批量清理中标记，避免重复点击
+  bool _clearingStorage = false;
 
   @override
   void initState() {
     super.initState();
     final preset = widget.initialUpdate;
     if (widget.openAbout) {
-      // 启动自动更新直达：直接落在「关于锚点」页
+      // 启动检测到新版本跳转：直接落在「关于锚点」页
       _page = _SettingsPage.about;
     }
     if (preset != null) {
-      // 调用方已检查过更新：直接复用结果，不再重复请求
+      // 调用方已检查过更新：直接复用结果，不再重复请求，也不自动下载
       _latestUpdate = preset;
     }
     _loadStats();
     if (preset == null) {
       _silentCheckUpdate();
-    } else if (widget.autoStartUpdate &&
-        Platform.isAndroid &&
-        preset.available &&
-        preset.downloadUrl.isNotEmpty) {
-      // 首帧后再触发下载安装（此时 context / ref 已就绪），只触发一次
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || _autoUpdateTriggered) return;
-        _autoUpdateTriggered = true;
-        final s = AnchorStrings(ref.read(workbenchProvider).uiPrefs.lang);
-        _onDownloadAndInstall(s);
-      });
     }
   }
 
@@ -110,15 +111,33 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
     }
   }
 
+  /// 加载缓存统计与设备存储占用分布
   Future<void> _loadStats() async {
     final st = await ref.read(localStorageProvider).getCacheStats();
-    if (mounted) setState(() => _cacheStats = st);
+    final device = await StorageStatsService.read();
+    if (mounted) {
+      setState(() {
+        _cacheStats = st;
+        _deviceStats = device;
+      });
+    }
   }
 
+  /// 字节格式化为可读文本（支持 B / KB / MB / GB，与 PWA formatBytes 同口径）
   String _formatBytes(int bytes) {
     if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
+    final kb = bytes / 1024;
+    if (kb < 1024) return '${kb < 10 ? kb.toStringAsFixed(1) : kb.round()} KB';
+    final mb = kb / 1024;
+    if (mb < 1024) return '${mb.toStringAsFixed(1)} MB';
+    return '${(mb / 1024).toStringAsFixed(2)} GB';
+  }
+
+  /// 四类缓存合计字节数（已清除的脏文档仍占空间，所以直接累加统计值）
+  int _totalBytes() {
+    final st = _cacheStats;
+    if (st == null) return 0;
+    return st.docsBytes + st.pdfBytes + st.assetBytes + st.runtimeBytes;
   }
 
   @override
@@ -137,7 +156,17 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
       _SettingsPage.about => s.setAbout,
     };
 
-    return Scaffold(
+    return PopScope(
+      // v1.9.4：二级子页（主题/字体/存储/关于）按系统返回键先回到设置主列表，
+      // 而不是直接 pop 整个设置页退到知识库；只有主列表时才允许退出设置页。
+      canPop: _page == _SettingsPage.main,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_page != _SettingsPage.main) {
+          setState(() => _page = _SettingsPage.main);
+        }
+      },
+      child: Scaffold(
       backgroundColor: t.canvas,
       // 全屏设置页：顶部安全区由 AppBar 自动处理；内容区 ListView 隐藏滚动条
       appBar: AppBar(
@@ -187,6 +216,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           },
         ),
       ),
+      ),
     );
   }
 
@@ -215,9 +245,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
     };
     final trashCount = state.workspace.tasks.where((e) => !e.isActive).length +
         state.workspace.notes.where((e) => !e.isActive).length;
-    final totalCache = _cacheStats == null
-        ? '…'
-        : _formatBytes(_cacheStats!.docsBytes + _cacheStats!.blobsBytes);
+    final totalCache = _cacheStats == null ? '…' : _formatBytes(_totalBytes());
 
     return [
       // 第 1 组：外观（主题 / 字体 / 语言）
@@ -244,9 +272,8 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           tint: const Color(0xFF57C08A),
           title: s.setLanguage,
           value: prefs.lang == 'en' ? 'English' : '简体中文',
-          onTap: () => notifier.updateUiPrefs(
-            (p) => p.copyWith(lang: p.lang == 'en' ? 'zh' : 'en'),
-          ),
+          // v1.9.4：点击先弹出语言选择面板，由用户确认后再切换，不再直接来回切换
+          onTap: () => _pickLanguage(context, notifier, s),
         ),
       ]),
       const SizedBox(height: 18),
@@ -262,6 +289,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           onChanged: (next) {
             // 关闭前先震动一下让用户有感知；开启时由 HapticTap 读最新状态
             if (!next) HapticTap.tap();
+            // 乐观切换：notifier 先落状态再申请权限（被拒自动回滚），点击即刻响应
             notifier.toggleReminders(next);
           },
         ),
@@ -272,8 +300,8 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           title: s.t('触感反馈', 'Haptic Feedback'),
           checked: prefs.hapticsEnabled,
           onChanged: (next) {
-            // 切换本身按目标值给一次反馈：先同步全局开关再触发，开启时能立刻感知，关闭时不震
-            HapticTap.setEnabled(next);
+            // 切换本身按目标值给一次反馈：开启时能立刻感知，关闭时不震
+            // 全局开关由 WorkbenchNotifier.updateUiPrefs 同步，这里不再重复设置
             if (next) HapticTap.tap();
             notifier.updateUiPrefs((p) => p.copyWith(hapticsEnabled: next));
           },
@@ -651,74 +679,418 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
     ];
   }
 
+  /// 界面语言选择面板（v1.9.4）：点击「界面语言」行弹出，选中后立即切换并关闭
+  Future<void> _pickLanguage(
+    BuildContext context,
+    WorkbenchNotifier notifier,
+    AnchorStrings s,
+  ) async {
+    final cur = ref.read(workbenchProvider).uiPrefs.lang;
+    final picked = await showAnchorSheet<String>(
+      context: context,
+      builder: (ctx) {
+        final t = ctx.tokens;
+        final options = <({String code, String label, String hint})>[
+          (code: 'zh', label: '简体中文', hint: s.t('默认语言', 'Default')),
+          (code: 'en', label: 'English', hint: 'English interface'),
+        ];
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 4, 18, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    s.setLanguage,
+                    style: TextStyle(color: t.text1, fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    s.t('选择界面显示语言', 'Choose interface language'),
+                    style: TextStyle(color: t.text3, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+            for (final opt in options)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: PressableScale(
+                  onTap: () => Navigator.of(ctx).pop(opt.code),
+                  pressedScale: 0.98,
+                  haptics: false,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                    decoration: BoxDecoration(
+                      color: cur == opt.code ? t.accentSoft : t.bgSubtle,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: cur == opt.code ? t.accent : t.hairlineSoft,
+                        width: cur == opt.code ? 1.2 : 0.6,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                opt.label,
+                                style: TextStyle(
+                                  color: cur == opt.code ? t.accent : t.text1,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                opt.hint,
+                                style: TextStyle(color: t.text3, fontSize: 11.5),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (cur == opt.code) Icon(LucideIcons.check, size: 17, color: t.accent),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            SizedBox(height: MediaQuery.of(ctx).padding.bottom + 8),
+          ],
+        );
+      },
+    );
+    if (picked == null || picked == cur) return;
+    await notifier.updateUiPrefs((p) => p.copyWith(lang: picked));
+    notifier.showToast(picked == 'en' ? 'Switched to English' : '已切换为简体中文');
+  }
+
+  /// 存储空间页（v1.9.4 对齐 PWA）：
+  /// - 占用分布卡：Anchor 已用 / 其他已用 / 剩余可用（Android 原生 StatFs 统计）；
+  /// - 顶部总数 + 「全部清除」按钮；
+  /// - 四个缓存分区：知识库文档 / PDF 文档 / 图片附件 / 离线资源，逐项可清。
   List<Widget> _buildStoragePage(
     BuildContext context,
     WorkbenchNotifier notifier,
     AnchorStrings s,
   ) {
+    final t = context.tokens;
     final st = _cacheStats;
     final storage = ref.read(localStorageProvider);
+    final total = _totalBytes();
+    final dirtyDocs = st?.dirtyDocs ?? 0;
+    final hasClearable = st != null &&
+        (st.docsCount - st.dirtyDocs > 0 ||
+            st.pdfCount > 0 ||
+            st.assetCount > 0 ||
+            st.runtimeCount > 0);
+    final device = _deviceStats;
+
+    Future<void> clearAll() async {
+      if (_clearingStorage || !hasClearable) return;
+      final ok = await showAnchorConfirm(
+        context: context,
+        title: s.t('清除全部本地缓存？', 'Clear all local cache?'),
+        message: dirtyDocs > 0
+            ? s.t(
+                '将清除知识库正文、PDF、图片附件与离线资源缓存，并保留 $dirtyDocs 篇尚未推送的本地编辑。不影响远端仓库与 PC 端数据，清除后文件在下次打开时按需重新下载。',
+                'Clears doc / PDF / attachment / runtime caches, keeping $dirtyDocs unsynced edits. Files re-download on next open.',
+              )
+            : s.t(
+                '将清除知识库正文、PDF、图片附件与离线资源缓存。不影响远端仓库与 PC 端数据，清除后文件在下次打开时按需重新下载。',
+                'Clears doc / PDF / attachment / runtime caches. Files re-download on next open.',
+              ),
+        confirmLabel: s.t('确认清除', 'Clear'),
+        cancelLabel: s.cancel,
+        destructive: true,
+      );
+      if (!ok || !mounted) return;
+      setState(() => _clearingStorage = true);
+      try {
+        final docsRemoved = await storage.clearCleanDocCache();
+        final pdf = await storage.clearPdfCache();
+        final asset = await storage.clearAssetCache();
+        final runtime = await storage.clearRuntimeCache();
+        final removed = docsRemoved + pdf.removed + asset.removed + runtime.removed;
+        final bytes = pdf.bytes + asset.bytes + runtime.bytes;
+        await _loadStats();
+        notifier.showToast(
+          dirtyDocs > 0
+              ? s.t(
+                  '已清除 $removed 项缓存（约 ${_formatBytes(bytes)}），保留 $dirtyDocs 篇未推送编辑',
+                  'Cleared $removed items (~${_formatBytes(bytes)}), kept $dirtyDocs unsynced edits',
+                )
+              : s.t(
+                  '已清除全部缓存（$removed 项，约 ${_formatBytes(bytes)}）',
+                  'Cleared all caches ($removed items, ~${_formatBytes(bytes)})',
+                ),
+        );
+      } finally {
+        if (mounted) setState(() => _clearingStorage = false);
+      }
+    }
 
     return [
+      // 占用分布卡：Anchor 已用 / 其他已用 / 剩余可用（仅 Android 原生统计可用时展示）
+      if (device != null) ...[
+        _GroupCard(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 13, 14, 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  s.t('存储占用分布', 'Storage usage'),
+                  style: TextStyle(color: t.text3, fontSize: 11.5, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 8),
+                // 三段占比条：Anchor 已用 / 其他已用 / 剩余可用
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: SizedBox(
+                    height: 10,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          flex: _pct(device.appBytes, device.totalBytes),
+                          child: Container(color: t.accent),
+                        ),
+                        Expanded(
+                          flex: _pct(device.otherBytes, device.totalBytes),
+                          child: Container(color: t.statusOrange),
+                        ),
+                        Expanded(
+                          flex: _pct(device.freeBytes, device.totalBytes),
+                          child: Container(color: t.bgSubtle),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _StorageLegendRow(
+                  color: t.accent,
+                  label: s.t('Anchor 已用空间', 'Anchor used'),
+                  value: _formatBytes(device.appBytes),
+                ),
+                const SizedBox(height: 6),
+                _StorageLegendRow(
+                  color: t.statusOrange,
+                  label: s.t('其他已用空间', 'Others used'),
+                  value: _formatBytes(device.otherBytes),
+                ),
+                const SizedBox(height: 6),
+                _StorageLegendRow(
+                  color: t.text4,
+                  label: s.t('剩余可用空间', 'Free space'),
+                  value: _formatBytes(device.freeBytes),
+                ),
+              ],
+            ),
+          ),
+        ]),
+        const SizedBox(height: 14),
+      ],
+
+      // 顶部总数 + 全部清除
       _GroupCard(children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      s.t('缓存总占用', 'Total cache'),
+                      style: TextStyle(color: t.text3, fontSize: 11.5, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      st == null ? '…' : _formatBytes(total),
+                      style: TextStyle(color: t.text1, fontSize: 22, fontWeight: FontWeight.w700),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              ScaleOnPress(
+                enabled: hasClearable && !_clearingStorage,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: t.text1,
+                    foregroundColor: t.canvas,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: const StadiumBorder(),
+                  ),
+                  onPressed: hasClearable && !_clearingStorage ? clearAll : null,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_clearingStorage) ...[
+                        SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: t.canvas),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      Text(
+                        s.t('全部清除', 'Clear All'),
+                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
         _StorageRow(
-          divider: false,
           icon: LucideIcons.fileText,
-          title: s.t('Markdown 文档缓存', 'Markdown Doc Cache'),
-          desc: s.t('已缓存 ${st?.docsCount ?? 0} 篇（清除时自动保留未推送的本地修改）', '${st?.docsCount ?? 0} docs cached (dirty edits preserved)'),
+          title: s.t('知识库文档缓存', 'Doc Cache'),
+          desc: dirtyDocs > 0
+              ? s.t(
+                  '已缓存 ${st?.docsCount ?? 0} 篇，其中 $dirtyDocs 篇有未推送的本地编辑将被保留；清除后再次打开会从远端重新读取。',
+                  '${st?.docsCount ?? 0} docs cached, $dirtyDocs unsynced kept; re-read from remote on next open.',
+                )
+              : s.t(
+                  '已缓存 ${st?.docsCount ?? 0} 篇 Markdown / HTML 正文；清除后不影响正常使用。',
+                  '${st?.docsCount ?? 0} Markdown / HTML docs cached; re-read on next open.',
+                ),
           size: _formatBytes(st?.docsBytes ?? 0),
+          disabled: !(st != null && st.docsCount - st.dirtyDocs > 0) || _clearingStorage,
           onClear: () async {
             final n = await storage.clearCleanDocCache();
             await _loadStats();
-            notifier.showToast(s.t('已清理 $n 篇文档缓存', 'Cleared $n cached docs'));
+            notifier.showToast(
+              dirtyDocs > 0
+                  ? s.t('已清理 $n 篇文档缓存（保留 $dirtyDocs 篇未推送编辑）', 'Cleared $n docs ($dirtyDocs unsynced kept)')
+                  : s.t('已清理 $n 篇文档缓存', 'Cleared $n doc caches'),
+            );
           },
         ),
         _StorageRow(
           icon: LucideIcons.image,
-          title: s.t('PDF 与二进制缓存', 'PDF & Binary Cache'),
-          desc: s.t('已缓存 ${st?.blobsCount ?? 0} 个文件，清除后下次打开自动重新拉取', '${st?.blobsCount ?? 0} files cached'),
-          size: _formatBytes(st?.blobsBytes ?? 0),
+          title: s.t('PDF 文档缓存', 'PDF Cache'),
+          desc: s.t(
+            '已浏览 PDF 的本地二进制缓存，通常是占用大头；清除后下次打开 PDF 时需重新下载。',
+            '${st?.pdfCount ?? 0} PDF files cached; re-downloaded on next open.',
+          ),
+          size: _formatBytes(st?.pdfBytes ?? 0),
+          disabled: !(st != null && st.pdfCount > 0) || _clearingStorage,
           onClear: () async {
-            final n = await storage.clearBlobCache();
+            final r = await storage.clearPdfCache();
             await _loadStats();
-            notifier.showToast(s.t('已清理 $n 个二进制缓存', 'Cleared $n cached blobs'));
+            notifier.showToast(
+              r.removed > 0
+                  ? s.t('已清除 ${r.removed} 个 PDF 缓存（释放 ${_formatBytes(r.bytes)}）', 'Cleared ${r.removed} PDF caches (${_formatBytes(r.bytes)})')
+                  : s.t('没有可清除的 PDF 缓存', 'No PDF cache'),
+            );
+          },
+        ),
+        _StorageRow(
+          icon: LucideIcons.image,
+          title: s.t('图片附件缓存', 'Image & Attachment Cache'),
+          desc: s.t(
+            '知识库图片与附件缓存；清除后再次查看图片时按需重新下载，不影响远端文件。',
+            '${st?.assetCount ?? 0} images / attachments cached; re-downloaded on next view.',
+          ),
+          size: _formatBytes(st?.assetBytes ?? 0),
+          disabled: !(st != null && st.assetCount > 0) || _clearingStorage,
+          onClear: () async {
+            final r = await storage.clearAssetCache();
+            await _loadStats();
+            notifier.showToast(
+              r.removed > 0
+                  ? s.t('已清除 ${r.removed} 个附件缓存（释放 ${_formatBytes(r.bytes)}）', 'Cleared ${r.removed} attachment caches (${_formatBytes(r.bytes)})')
+                  : s.t('没有可清除的附件缓存', 'No attachment cache'),
+            );
+          },
+        ),
+        _StorageRow(
+          icon: LucideIcons.trash2,
+          title: s.t('离线资源缓存', 'Runtime Cache'),
+          desc: s.t(
+            '更新安装包与 PDF 渲染等运行时资源缓存；清除后下次打开文件时按需重新生成。',
+            'Update package and PDF render runtime caches; regenerated on next open.',
+          ),
+          size: _formatBytes(st?.runtimeBytes ?? 0),
+          disabled: !(st != null && st.runtimeCount > 0) || _clearingStorage,
+          onClear: () async {
+            final r = await storage.clearRuntimeCache();
+            await _loadStats();
+            notifier.showToast(
+              r.removed > 0
+                  ? s.t('已清除离线资源缓存（释放 ${_formatBytes(r.bytes)}）', 'Cleared runtime cache (${_formatBytes(r.bytes)})')
+                  : s.t('没有可清除的离线资源缓存', 'No runtime cache'),
+            );
           },
         ),
       ]),
+      const SizedBox(height: 12),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Icon(LucideIcons.check, size: 13, color: t.accent),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                s.t(
+                  '清除缓存不影响远端仓库与 PC 端数据，也不会删除待办、随手记与同步配置。',
+                  'Clearing cache does not touch the remote repo, PC data, tasks, notes or sync config.',
+                ),
+                style: TextStyle(color: t.text3, fontSize: 11, height: 1.5),
+              ),
+            ),
+          ],
+        ),
+      ),
     ];
   }
 
+  /// 占比转千分比弹性系数（至少 1，避免 Expanded flex 为 0 触发断言）
+  int _pct(int part, int total) {
+    if (total <= 0) return 1;
+    final v = (part * 1000 / total).round();
+    return v < 1 ? 1 : v;
+  }
+
+  /// 检查更新（v1.9.4）：只检测并点亮「检测新版本」红点 / 展开更新卡；
+  /// **不自动下载**，是否下载由用户在更新卡里自行选择（「下载并安装」/「暂不更新」）。
   Future<void> _onCheckUpdate(AnchorStrings s) async {
     if (_checkingUpdate) return;
     setState(() {
       _checkingUpdate = true;
       _updateMessage = null;
-      _latestUpdate = null;
     });
     try {
       final res = await AppUpdater().checkForUpdate();
       if (!mounted) return;
       setState(() {
         _checkingUpdate = false;
+        _checkedOnce = true;
         _latestUpdate = res;
-        _updateMessage = res.available
-            ? s.t('发现新版本 v${res.latestVersion}（来源：${res.source}）', 'New version v${res.latestVersion} available')
-            : s.t('当前已是最新版本 v$kAppVersion', 'Already up to date (v$kAppVersion)');
-      });
-      if (res.available && Platform.isAndroid && res.downloadUrl.isNotEmpty && mounted) {
-        final ok = await showAnchorConfirm(
-          context: context,
-          title: s.t('发现新版本 v${res.latestVersion}', 'New Version v${res.latestVersion}'),
-          message: res.releaseNotes.trim().isNotEmpty
-              ? res.releaseNotes.trim()
-              : s.t('当前版本 v$kAppVersion，是否立即下载并覆盖安装？', 'Download and install v${res.latestVersion} now?'),
-          confirmLabel: s.t('立即更新', 'Update Now'),
-          cancelLabel: s.cancel,
-        );
-        if (ok && mounted) {
-          await _onDownloadAndInstall(s);
+        if (res.available) {
+          _updateCardExpanded = true;
+          _updateMessage = s.t('发现新版本 v${res.latestVersion}', 'New version v${res.latestVersion} available');
+        } else {
+          _updateMessage = s.t('当前已是最新版本 v$kAppVersion', 'Already up to date (v$kAppVersion)');
         }
-      }
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -755,9 +1127,15 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
     }
   }
 
+  /// 关于锚点页（v1.9.4 改版）：
+  /// - 检测新版本行：点击即检测，有新版本时右侧点亮红点；不自动下载；
+  /// - 更新卡（检测到新版本时展开）：更新说明 + 「暂不更新」（只折叠，不写忽略版本）/「下载并安装」；
+  /// - 当前版本卡：版本号 + 本版本介绍（标题 + 逐条变更），不再展示历史版本。
   List<Widget> _buildAboutPage(BuildContext context, AnchorStrings s) {
     final t = context.tokens;
     final current = getCurrentChangelog(kAppVersion);
+    final hasNew = _latestUpdate?.available ?? false;
+
     return [
       // 品牌头：真实应用图标 + 应用名 + 当前版本
       Padding(
@@ -795,114 +1173,122 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
         ),
       ),
 
-      // 版本与更新：有新版时展示强调卡（红点 + 建议更新 + 检查更新 / 下载并安装）
+      // 检测新版本：点击检测，有新版本时右侧点亮红点（不自动下载）
       _SectionLabel(s.t('版本与更新', 'Version & Updates')),
-      if (_latestUpdate != null && _latestUpdate!.available)
-        _buildUpdateCard(context, s)
-      else
-        _GroupCard(children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        Platform.isAndroid
-                            ? s.t('从 GitHub Releases 下载安装包覆盖安装', 'Download from GitHub Releases to upgrade')
-                            : s.t('当前平台仅支持查看更新日志', 'Changelog available on this platform'),
-                        style: TextStyle(color: t.text1, fontSize: 13, fontWeight: FontWeight.w500),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        current == null
-                            ? '${s.t('当前版本', 'Current version')} v$kAppVersion'
-                            : '${s.t('当前版本', 'Current version')} v$kAppVersion · ${current.title}',
-                        style: TextStyle(color: t.text3, fontSize: 11.5, height: 1.4),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                if (Platform.isAndroid)
-                  ScaleOnPress(
-                    enabled: !_checkingUpdate,
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: t.text1,
-                        side: BorderSide(color: t.hairline),
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        shape: const StadiumBorder(),
-                      ),
-                      onPressed: _checkingUpdate ? null : () => _onCheckUpdate(s),
-                      icon: _checkingUpdate
-                          ? SizedBox(
-                              width: 12,
-                              height: 12,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: t.text1),
-                            )
-                          : const Icon(LucideIcons.refreshCw, size: 12),
-                      label: Text(
-                        _checkingUpdate ? s.t('检查中', 'Checking') : s.t('检查更新', 'Check'),
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ]),
-
-      if (_updateMessage != null && !(_latestUpdate?.available ?? false)) ...[
+      _GroupCard(children: [
+        _NavRow(
+          icon: LucideIcons.refreshCw,
+          tint: const Color(0xFFD2AA6B),
+          title: s.t('检测新版本', 'Check for Updates'),
+          value: _checkingUpdate
+              ? s.t('检测中…', 'Checking…')
+              : hasNew
+                  ? s.t('发现 v${_latestUpdate!.latestVersion}', 'v${_latestUpdate!.latestVersion} found')
+                  : _checkedOnce
+                      ? s.t('已是最新', 'Up to date')
+                      : Platform.isAndroid
+                          ? s.t('点击检测', 'Tap to check')
+                          : s.t('自动更新', 'Auto')
+              ,
+          dot: hasNew,
+          loading: _checkingUpdate,
+          onTap: _checkingUpdate ? () {} : () => _onCheckUpdate(s),
+        ),
+      ]),
+      if (hasNew && _updateCardExpanded) ...[
+        const SizedBox(height: 10),
+        _buildUpdateCard(context, s),
+      ],
+      if (_updateMessage != null && !hasNew) ...[
         const SizedBox(height: 8),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: Text(
             _updateMessage!,
-            style: TextStyle(color: _latestUpdate?.available ?? false ? t.accent : t.text3, fontSize: 12),
+            style: TextStyle(color: t.text3, fontSize: 12),
           ),
         ),
       ],
 
-      const SizedBox(height: 6),
+      const SizedBox(height: 16),
 
-      // 历史版本默认折叠：只留一行不显眼的小字入口，展开后才渲染完整历史（当前版本带圆点标记）
-      Center(
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: () => setState(() => _historyExpanded = !_historyExpanded),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
+      // 当前版本：版本号 + 本版本介绍（不展示历史版本）
+      _SectionLabel(s.t('当前版本', 'Current Version')),
+      _GroupCard(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(
+                'v$kAppVersion',
+                style: TextStyle(color: t.text1, fontSize: 15, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                current?.date ?? s.t('与 PC 端数据互通', 'Data compatible with PC'),
+                style: TextStyle(color: t.text3, fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+        if (current != null) ...[
+          Divider(height: 1, color: t.hairlineSoft),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  _historyExpanded
-                      ? s.t('收起 · 历史版本', 'Less · Version History')
-                      : s.t('更多 · 历史版本', 'More · Version History'),
-                  style: TextStyle(color: t.text4, fontSize: 11.5, fontWeight: FontWeight.w500),
+                  current.title,
+                  style: TextStyle(color: t.text1, fontSize: 13, fontWeight: FontWeight.w600),
                 ),
-                const SizedBox(width: 2),
-                Icon(
-                  _historyExpanded ? LucideIcons.chevronUp : LucideIcons.chevronDown,
-                  size: 13,
-                  color: t.text4,
-                ),
+                const SizedBox(height: 8),
+                ...current.items.map((it) => Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            margin: const EdgeInsets.only(top: 2),
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: it.type == 'feat'
+                                  ? t.accentSoft
+                                  : it.type == 'fix'
+                                      ? t.statusRedSoft
+                                      : t.bgSubtle,
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: Text(
+                              kChangelogTypeLabel[it.type] ?? it.type,
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: it.type == 'feat'
+                                    ? t.accent
+                                    : it.type == 'fix'
+                                        ? t.statusRed
+                                        : t.text3,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: Text(
+                              it.text,
+                              style: TextStyle(color: t.text2, fontSize: 12, height: 1.5),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )),
               ],
             ),
           ),
-        ),
-      ),
-
-      if (_historyExpanded) ...[
-        const SizedBox(height: 10),
-        _SectionLabel(s.t('历史版本', 'Version History')),
-        ...kChangelog.map((entry) => _buildChangelogEntry(context, entry, s)),
-      ],
+        ],
+      ]),
 
       const SizedBox(height: 18),
       Center(
@@ -964,7 +1350,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
               style: TextStyle(color: t.text2, fontSize: 12, height: 1.6),
             ),
           ],
-          if (_updateMessage != null) ...[
+          if (_updateMessage != null && _downloadProgress == null) ...[
             const SizedBox(height: 8),
             Text(_updateMessage!, style: TextStyle(color: t.text3, fontSize: 12)),
           ],
@@ -987,6 +1373,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           ] else
             Row(
               children: [
+                // 暂不更新：只折叠更新卡，不写 ignoredUpdateVersion，下次启动/检测仍会提示
                 Expanded(
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
@@ -995,16 +1382,13 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                       padding: const EdgeInsets.symmetric(vertical: 9),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
                     ),
-                    onPressed: _checkingUpdate ? null : () => _onCheckUpdate(s),
-                    icon: _checkingUpdate
-                        ? SizedBox(
-                            width: 13,
-                            height: 13,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: t.text1),
-                          )
-                        : const Icon(LucideIcons.refreshCw, size: 13),
+                    onPressed: () => setState(() {
+                      _updateCardExpanded = false;
+                      _updateMessage = null;
+                    }),
+                    icon: const Icon(LucideIcons.chevronUp, size: 13),
                     label: Text(
-                      _checkingUpdate ? s.t('检查中', 'Checking') : s.t('检查更新', 'Check'),
+                      s.t('暂不更新', 'Later'),
                       style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
                     ),
                   ),
@@ -1034,130 +1418,6 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
               ],
             ),
         ],
-      ),
-    );
-  }
-
-  /// 单个历史版本折叠卡：当前版本带圆点，展开显示该版本标题与逐条变更
-  Widget _buildChangelogEntry(BuildContext context, ChangelogEntry entry, AnchorStrings s) {
-    final t = context.tokens;
-    final isCurrent = entry.version == kAppVersion;
-    final expanded = _expandedVersion == entry.version;
-    final items = entry.items
-        .map(
-          (it) => Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  margin: const EdgeInsets.only(top: 3),
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                  decoration: BoxDecoration(
-                    color: it.type == 'feat'
-                        ? t.accentSoft
-                        : it.type == 'fix'
-                            ? t.statusRedSoft
-                            : t.bgSubtle,
-                    borderRadius: BorderRadius.circular(5),
-                  ),
-                  child: Text(
-                    kChangelogTypeLabel[it.type] ?? it.type,
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      color: it.type == 'feat'
-                          ? t.accent
-                          : it.type == 'fix'
-                              ? t.statusRed
-                              : t.text3,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 7),
-                Expanded(
-                  child: Text(
-                    it.text,
-                    style: TextStyle(color: t.text2, fontSize: 12, height: 1.5),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        )
-        .toList();
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: PressableScale(
-        onTap: () => setState(() => _expandedVersion = expanded ? null : entry.version),
-        pressedScale: 0.99,
-        child: Container(
-          decoration: context.cardTokens.decoration(radius: 14, small: true),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                child: Row(
-                  children: [
-                    if (isCurrent) ...[
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: BoxDecoration(color: t.accent, shape: BoxShape.circle),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                    Text(
-                      'v${entry.version}',
-                      style: TextStyle(
-                        color: isCurrent ? t.accent : t.text1,
-                        fontSize: 13.5,
-                        fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        isCurrent
-                            ? '${s.t('当前版本', 'Current')} · ${entry.date}'
-                            : entry.date,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: t.text3, fontSize: 11.5),
-                      ),
-                    ),
-                    Icon(
-                      expanded ? LucideIcons.chevronUp : LucideIcons.chevronDown,
-                      size: 15,
-                      color: t.text4,
-                    ),
-                  ],
-                ),
-              ),
-              CollapsibleChildren(
-                expanded: expanded,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Divider(height: 1, color: t.hairlineSoft),
-                      const SizedBox(height: 10),
-                      Text(
-                        entry.title,
-                        style: TextStyle(color: t.text1, fontSize: 12.5, fontWeight: FontWeight.w700),
-                      ),
-                      const SizedBox(height: 8),
-                      ...items,
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -1231,6 +1491,7 @@ class _NavRow extends StatelessWidget {
     this.value,
     this.tint,
     this.dot = false,
+    this.loading = false,
     this.divider = false,
     required this.onTap,
   });
@@ -1242,6 +1503,9 @@ class _NavRow extends StatelessWidget {
 
   /// 右侧新版本红点（仅「关于锚点」使用）
   final bool dot;
+
+  /// 右侧加载中圈（「检测新版本」检测期间替代箭头）
+  final bool loading;
   final bool divider;
   final VoidCallback onTap;
 
@@ -1296,7 +1560,14 @@ class _NavRow extends StatelessWidget {
                     ),
                   ],
                   const SizedBox(width: 4),
-                  Icon(LucideIcons.chevronRight, size: 15, color: t.text4),
+                  if (loading)
+                    SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: t.text3),
+                    )
+                  else
+                    Icon(LucideIcons.chevronRight, size: 15, color: t.text4),
                 ],
               ),
             ),
@@ -1401,7 +1672,7 @@ class _StorageRow extends StatelessWidget {
     required this.title,
     required this.desc,
     required this.size,
-    this.divider = true,
+    this.disabled = false,
     required this.onClear,
   });
 
@@ -1409,7 +1680,9 @@ class _StorageRow extends StatelessWidget {
   final String title;
   final String desc;
   final String size;
-  final bool divider;
+
+  /// 无缓存可清 / 批量清理进行中时禁用「清除」按钮
+  final bool disabled;
   final VoidCallback onClear;
 
   @override
@@ -1417,9 +1690,7 @@ class _StorageRow extends StatelessWidget {
     final t = context.tokens;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: divider
-          ? BoxDecoration(border: Border(top: BorderSide(color: t.hairlineSoft, width: 0.6)))
-          : null,
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: t.hairlineSoft, width: 0.6))),
       child: Row(
         children: [
           Container(
@@ -1448,18 +1719,53 @@ class _StorageRow extends StatelessWidget {
           const SizedBox(width: 8),
           OutlinedButton(
             style: OutlinedButton.styleFrom(
-              foregroundColor: t.text1,
+              foregroundColor: disabled ? t.text4 : t.text1,
               side: BorderSide(color: t.hairline),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               minimumSize: Size.zero,
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               shape: const StadiumBorder(),
             ),
-            onPressed: onClear,
+            onPressed: disabled ? null : onClear,
             child: const Text('清除', style: TextStyle(fontSize: 12)),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 存储占用分布图例行：色点 + 名称 + 右侧大小（v1.9.4 存储空间页分布卡）
+class _StorageLegendRow extends StatelessWidget {
+  const _StorageLegendRow({
+    required this.color,
+    required this.label,
+    required this.value,
+  });
+
+  final Color color;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Row(
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 7),
+        Expanded(
+          child: Text(label, style: TextStyle(color: t.text2, fontSize: 12.5)),
+        ),
+        Text(
+          value,
+          style: TextStyle(color: t.text1, fontSize: 12.5, fontWeight: FontWeight.w600),
+        ),
+      ],
     );
   }
 }

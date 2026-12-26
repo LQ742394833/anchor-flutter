@@ -2,6 +2,7 @@ package cn.anchor.anchor_mobile
 
 import android.content.Intent
 import android.os.Build
+import android.os.StatFs
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -47,9 +48,64 @@ class MainActivity : FlutterActivity() {
                     } catch (e: Exception) {
                         result.error("INSTALL_ERROR", e.message, null)
                     }
+                } else if (call.method == "getStorageStats") {
+                    // 存储空间占用分布（v1.9.4）：
+                    // appBytes = 应用数据目录（files/cache/databases/shared_prefs 等）实际占用；
+                    // totalBytes = 应用所在数据分区总容量；freeBytes = 该分区剩余可用容量。
+                    // 遍历 dataDir 可能耗时，放到后台线程执行，避免卡住主线程。
+                    Thread {
+                        try {
+                            val dataDir = applicationInfo.dataDir
+                            val appBytes = dirSize(File(dataDir))
+                            val stat = StatFs(dataDir)
+                            val total = stat.blockCountLong * stat.blockSizeLong
+                            val free = stat.availableBlocksLong * stat.blockSizeLong
+                            val payload = mapOf(
+                                "appBytes" to appBytes,
+                                "totalBytes" to total,
+                                "freeBytes" to free
+                            )
+                            runOnUiThread { result.success(payload) }
+                        } catch (e: Exception) {
+                            runOnUiThread { result.error("STORAGE_ERROR", e.message, null) }
+                        }
+                    }.start()
                 } else {
                     result.notImplemented()
                 }
             }
+    }
+
+    /// 递归统计目录下所有普通文件的字节数（跳过符号链接，单文件失败忽略）
+    private fun dirSize(dir: File): Long {
+        if (!dir.exists()) return 0L
+        var total = 0L
+        val stack = ArrayDeque<File>()
+        stack.addLast(dir)
+        while (stack.isNotEmpty()) {
+            val cur = stack.removeLast()
+            val children = cur.listFiles() ?: continue
+            for (f in children) {
+                try {
+                    if (f.isDirectory) {
+                        if (!f.isSymlink()) stack.addLast(f)
+                    } else if (f.isFile) {
+                        total += f.length()
+                    }
+                } catch (_: Exception) {
+                    // 单个条目不可读不影响整体统计
+                }
+            }
+        }
+        return total
+    }
+
+    /// 判断是否为符号链接：用 canonicalPath 与 absolutePath 对比，兼容 minSdk 24（不依赖 API 26 的 NIO）
+    private fun File.isSymlink(): Boolean {
+        return try {
+            canonicalPath != absolutePath
+        } catch (_: Exception) {
+            false
+        }
     }
 }

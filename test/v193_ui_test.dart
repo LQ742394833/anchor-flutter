@@ -5,8 +5,7 @@ import 'package:anchor_mobile/storage/prefs_store.dart';
 import 'package:anchor_mobile/store/workbench_notifier.dart';
 import 'package:anchor_mobile/sync/sync_engine.dart';
 import 'package:anchor_mobile/ui/anchor_app.dart';
-import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
-import 'package:anchor_mobile/ui/widgets/update_progress_dialog.dart';
+import 'package:anchor_mobile/ui/sheets/settings_sheet.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -67,30 +66,70 @@ class _MemoryStorageAdapter extends LocalFileStorageAdapter {
 }
 
 void main() {
-  testWidgets('UpdateProgressDialog 渲染新版本信息与稍后可关闭', (tester) async {
+  testWidgets('关于锚点页（v1.9.4）：检测新版本红点 + 当前版本介绍 + 无历史版本 + 暂不更新不写忽略', (tester) async {
     const res = UpdateCheckResult(
       available: true,
-      currentVersion: '1.9.3',
-      latestVersion: '1.9.4',
+      currentVersion: '1.9.4',
+      latestVersion: '1.9.5',
       releaseNotes: '- 修复问题\n- 新增能力',
-      downloadUrl: 'https://example.com/anchor-v1.9.4.apk',
-      htmlUrl: 'https://example.com/releases/v1.9.4',
+      downloadUrl: 'https://example.com/anchor-v1.9.5.apk',
+      htmlUrl: 'https://example.com/releases/v1.9.5',
       source: 'gitee',
     );
-    final theme = buildAnchorThemeData(prefs: const UiPrefs(), brightness: Brightness.dark);
+    final fakePrefs = _FakePrefsStore();
     await tester.pumpWidget(
       ProviderScope(
+        overrides: [
+          localStorageProvider.overrideWithValue(_MemoryStorageAdapter()),
+          prefsStoreProvider.overrideWithValue(fakePrefs),
+        ],
         child: MaterialApp(
-          theme: theme,
+          home: const SettingsSheet(openAbout: true, initialUpdate: res),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 检测新版本行 + 红点 + 更新卡按钮
+    expect(find.text('检测新版本'), findsOneWidget);
+    expect(find.text('发现 v1.9.5'), findsOneWidget);
+    expect(find.text('发现新版本 v1.9.5'), findsOneWidget);
+    expect(find.text('暂不更新'), findsOneWidget);
+    expect(find.text('下载并安装'), findsOneWidget);
+    // 当前版本介绍：当前版本号 + 本版 changelog 标题
+    expect(find.text('当前版本'), findsOneWidget);
+    expect(find.text('v$kAppVersion'), findsWidgets);
+    // 历史版本入口与分区标签已移除（changelog 正文里出现「历史版本」字样不算）
+    expect(find.text('历史版本'), findsNothing);
+    expect(find.textContaining('更多 · 历史版本'), findsNothing);
+
+    // 点「暂不更新」只折叠更新卡，不写忽略版本
+    await tester.tap(find.text('暂不更新'));
+    await tester.pumpAndSettle();
+    expect(find.text('发现新版本 v1.9.5'), findsNothing);
+    expect(find.text('检测新版本'), findsOneWidget);
+    expect(fakePrefs._ui.ignoredUpdateVersion, isEmpty);
+  });
+
+  testWidgets('设置页子页按系统返回键回到设置主列表，而不是退出（v1.9.4）', (tester) async {
+    final fakePrefs = _FakePrefsStore();
+    final key = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          localStorageProvider.overrideWithValue(_MemoryStorageAdapter()),
+          prefsStoreProvider.overrideWithValue(fakePrefs),
+        ],
+        child: MaterialApp(
+          navigatorKey: key,
           home: Builder(
             builder: (ctx) => Scaffold(
               body: Center(
                 child: TextButton(
-                  onPressed: () => showDialog<void>(
-                    context: ctx,
-                    builder: (_) => const UpdateProgressDialog(update: res),
+                  onPressed: () => Navigator.of(ctx).push<void>(
+                    MaterialPageRoute<void>(builder: (_) => const SettingsSheet()),
                   ),
-                  child: const Text('open-dialog'),
+                  child: const Text('open-settings'),
                 ),
               ),
             ),
@@ -98,15 +137,70 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.text('open-dialog'));
+    await tester.tap(find.text('open-settings'));
     await tester.pumpAndSettle();
-    expect(find.text('发现新版本 v1.9.4'), findsOneWidget);
-    expect(find.text('当前版本 v1.9.3'), findsOneWidget);
-    expect(find.text('立即更新'), findsOneWidget);
-    expect(find.text('稍后'), findsOneWidget);
-    await tester.tap(find.text('稍后'));
+    expect(find.text('设置'), findsOneWidget);
+
+    // 进入「存储空间」子页
+    await tester.tap(find.text('存储空间'));
     await tester.pumpAndSettle();
-    expect(find.text('发现新版本 v1.9.4'), findsNothing);
+    expect(find.text('缓存总占用'), findsOneWidget);
+
+    // 触发系统返回：应回到设置主列表（页面标题变为「设置」），而不是退出设置页
+    final popped = await key.currentState!.maybePop();
+    await tester.pumpAndSettle();
+    expect(popped, isTrue, reason: '返回键在子页应先被页面消费（回到设置主列表）');
+    expect(find.text('设置'), findsOneWidget, reason: '子页返回键应回到设置主列表，而非直接退出到知识库');
+    expect(find.text('缓存总占用'), findsNothing);
+    expect(find.text('存储空间'), findsOneWidget);
+
+    // 主列表再按返回：退出设置页
+    await key.currentState!.maybePop();
+    await tester.pumpAndSettle();
+    expect(find.text('open-settings'), findsOneWidget);
+  });
+
+  testWidgets('界面语言点击弹出选择面板，选中后才切换（v1.9.4）', (tester) async {
+    final fakePrefs = _FakePrefsStore();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          localStorageProvider.overrideWithValue(_MemoryStorageAdapter()),
+          prefsStoreProvider.overrideWithValue(fakePrefs),
+        ],
+        child: const MaterialApp(home: SettingsSheet()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 点击「界面语言」：弹出选择面板，语言尚未切换
+    await tester.tap(find.text('界面语言'));
+    await tester.pumpAndSettle();
+    expect(find.text('选择界面显示语言'), findsOneWidget);
+    expect(fakePrefs._ui.lang, 'zh');
+
+    // 选 English 后才真正切换
+    await tester.tap(find.text('English'));
+    await tester.pumpAndSettle();
+    expect(fakePrefs._ui.lang, 'en');
+    expect(find.text('选择界面显示语言'), findsNothing);
+  });
+
+  testWidgets('日程页去掉「排入新任务」按钮，改为右下角 + 号 FAB（v1.9.4）', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          localStorageProvider.overrideWithValue(_MemoryStorageAdapter()),
+          prefsStoreProvider.overrideWithValue(_FakePrefsStore()),
+        ],
+        child: const AnchorApp(),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('日程').last);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('排入新任务'), findsNothing);
+    expect(find.byType(FloatingActionButton), findsWidgets);
   });
 
   testWidgets('日程/复盘嵌套 GridView 不再继承顶部 padding（v1.9.3 去空白）', (tester) async {

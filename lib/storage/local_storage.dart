@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:anchor_mobile/domain/doc_sync.dart';
 import 'package:anchor_mobile/domain/merge.dart';
 import 'package:anchor_mobile/domain/types.dart';
 import 'package:anchor_mobile/sync/sync_engine.dart';
@@ -190,13 +191,33 @@ class LocalFileStorageAdapter implements SyncStorageAdapter {
     _resolvedDir = null;
   }
 
-  /// Returns byte/file statistics for cached Markdown docs and binary blobs.
-  Future<({int docsCount, int docsBytes, int blobsCount, int blobsBytes})> getCacheStats() async {
+  /// 缓存分类统计（v1.9.4：对齐 PWA 存储空间页的四类分区）。
+  ///
+  /// 返回字段：
+  /// - docs*：知识库正文缓存（Markdown / HTML JSON）；dirtyDocs 为未推送的本地编辑篇数
+  /// - pdf*：blobs 目录里扩展名为 .pdf 的二进制缓存
+  /// - asset*：blobs 目录里其余图片 / 附件缓存
+  /// - runtime*：临时目录（updates 下载包 + pdfx 渲染缓存）里的运行时缓存
+  Future<
+      ({
+        int docsCount,
+        int docsBytes,
+        int dirtyDocs,
+        int pdfCount,
+        int pdfBytes,
+        int assetCount,
+        int assetBytes,
+        int runtimeCount,
+        int runtimeBytes,
+      })> getCacheStats() async {
     final dir = await _root();
     var docsCount = 0;
     var docsBytes = 0;
-    var blobsCount = 0;
-    var blobsBytes = 0;
+    var dirtyDocs = 0;
+    var pdfCount = 0;
+    var pdfBytes = 0;
+    var assetCount = 0;
+    var assetBytes = 0;
 
     final docsDir = Directory('${dir.path}${Platform.pathSeparator}docs');
     if (await docsDir.exists()) {
@@ -204,6 +225,12 @@ class LocalFileStorageAdapter implements SyncStorageAdapter {
         if (entity is File) {
           docsCount++;
           docsBytes += await entity.length();
+          try {
+            final raw = jsonDecode(await entity.readAsString());
+            if (raw is Map && raw['dirty'] == true) dirtyDocs++;
+          } catch (_) {
+            // 单个缓存文件损坏不影响统计
+          }
         }
       }
     }
@@ -211,18 +238,131 @@ class LocalFileStorageAdapter implements SyncStorageAdapter {
     if (await blobsDir.exists()) {
       await for (final entity in blobsDir.list()) {
         if (entity is File) {
-          blobsCount++;
-          blobsBytes += await entity.length();
+          final name = entity.uri.pathSegments.isNotEmpty ? entity.uri.pathSegments.last : '';
+          final rel = _decodeBlobKey(name);
+          final len = await entity.length();
+          if (isPdfDocPath(rel)) {
+            pdfCount++;
+            pdfBytes += len;
+          } else {
+            assetCount++;
+            assetBytes += len;
+          }
         }
       }
     }
+    final rt = await _runtimeStats();
     return (
       docsCount: docsCount,
       docsBytes: docsBytes,
-      blobsCount: blobsCount,
-      blobsBytes: blobsBytes,
+      dirtyDocs: dirtyDocs,
+      pdfCount: pdfCount,
+      pdfBytes: pdfBytes,
+      assetCount: assetCount,
+      assetBytes: assetBytes,
+      runtimeCount: rt.$1,
+      runtimeBytes: rt.$2,
     );
   }
+
+  /// 把 blobs 目录文件名（base64Url(relPath).bin）还原为原始 relPath；解码失败返回空串
+  String _decodeBlobKey(String fileName) {
+    if (!fileName.endsWith('.bin')) return '';
+    final key = fileName.substring(0, fileName.length - 4);
+    try {
+      final padded = key.padRight((key.length + 3) ~/ 4 * 4, '=');
+      return utf8.decode(base64Url.decode(padded));
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// 批量清理 blobs 目录：按 [wantPdf] 为 true 只删 PDF，false 只删附件/图片
+  Future<({int removed, int bytes})> _clearBlobsByType({required bool wantPdf}) async {
+    final dir = await _root();
+    final blobsDir = Directory('${dir.path}${Platform.pathSeparator}blobs');
+    if (!await blobsDir.exists()) return (removed: 0, bytes: 0);
+    var removed = 0;
+    var bytes = 0;
+    await for (final entity in blobsDir.list()) {
+      if (entity is File) {
+        final name = entity.uri.pathSegments.isNotEmpty ? entity.uri.pathSegments.last : '';
+        final isPdf = isPdfDocPath(_decodeBlobKey(name));
+        if (isPdf != wantPdf) continue;
+        try {
+          bytes += await entity.length();
+          await entity.delete();
+          removed++;
+        } catch (_) {
+          // 单文件删除失败跳过，避免整批清理中断
+        }
+      }
+    }
+    return (removed: removed, bytes: bytes);
+  }
+
+  /// 统计运行时缓存：仅限临时目录下 updates（安装包下载）与 pdf_renderer_cache（PDF 渲染）两个子目录
+  Future<(int count, int bytes)> _runtimeStats() async {
+    try {
+      final tmp = await getTemporaryDirectory();
+      var count = 0;
+      var bytes = 0;
+      for (final name in const ['updates', 'pdf_renderer_cache']) {
+        final st = await _dirFileStats(Directory('${tmp.path}${Platform.pathSeparator}$name'));
+        count += st.$1;
+        bytes += st.$2;
+      }
+      return (count, bytes);
+    } catch (_) {
+      // 测试环境无 path_provider 时按 0 处理
+      return (0, 0);
+    }
+  }
+
+  Future<(int count, int bytes)> _dirFileStats(Directory dir) async {
+    if (!await dir.exists()) return (0, 0);
+    var count = 0;
+    var bytes = 0;
+    try {
+      await for (final entity in dir.list(recursive: true, followLinks: false)) {
+        if (entity is File) {
+          count++;
+          try {
+            bytes += await entity.length();
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+    return (count, bytes);
+  }
+
+  /// 清理运行时缓存：删除临时目录下 updates 与 pdf_renderer_cache 两个子目录
+  Future<({int removed, int bytes})> clearRuntimeCache() async {
+    try {
+      final tmp = await getTemporaryDirectory();
+      var removed = 0;
+      var bytes = 0;
+      for (final name in const ['updates', 'pdf_renderer_cache']) {
+        final dir = Directory('${tmp.path}${Platform.pathSeparator}$name');
+        final stats = await _dirFileStats(dir);
+        if (stats.$1 == 0 && !await dir.exists()) continue;
+        try {
+          await dir.delete(recursive: true);
+          removed += stats.$1;
+          bytes += stats.$2;
+        } catch (_) {}
+      }
+      return (removed: removed, bytes: bytes);
+    } catch (_) {
+      return (removed: 0, bytes: 0);
+    }
+  }
+
+  /// 清理 PDF 文档缓存（blobs 中扩展名为 .pdf 的文件）
+  Future<({int removed, int bytes})> clearPdfCache() => _clearBlobsByType(wantPdf: true);
+
+  /// 清理图片附件缓存（blobs 中非 PDF 的图片 / 附件）
+  Future<({int removed, int bytes})> clearAssetCache() => _clearBlobsByType(wantPdf: false);
 
   /// Clears cached Markdown docs that are NOT dirty (preserving unsynced edits).
   Future<int> clearCleanDocCache() async {

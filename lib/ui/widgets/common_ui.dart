@@ -47,13 +47,11 @@ Future<T?> showAnchorSheet<T>({
             decoration: BoxDecoration(
               color: tokens.thick.withValues(alpha: isDark ? 0.88 : 0.94),
               borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-              border: Border(
-                top: BorderSide(
-                  color: isDark ? Colors.white.withValues(alpha: 0.16) : tokens.hairline,
-                  width: 0.9,
-                ),
-                left: BorderSide(color: tokens.hairlineSoft),
-                right: BorderSide(color: tokens.hairlineSoft),
+              // 四边必须先取同一颜色：Border 只有颜色一致时才允许配 borderRadius，
+              // 原先「top 高亮 + 左右浅线」在 debug/测试里会直接抛断言
+              border: Border.all(
+                color: isDark ? Colors.white.withValues(alpha: 0.16) : tokens.hairline,
+                width: 0.9,
               ),
             ),
             child: Column(

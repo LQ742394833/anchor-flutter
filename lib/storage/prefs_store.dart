@@ -134,20 +134,24 @@ class PrefsStore {
     await prefs.setString(_kActiveTab, tab.name);
   }
 
+  /// 并行写入全部 UI 偏好（v1.9.4：原实现串行 await 12 次平台通道，
+  /// 点开关时落盘耗时叠加导致肉眼可见的卡顿，改为 Future.wait 一次并发提交）。
   Future<void> saveUiPrefs(UiPrefs ui) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kThemeMode, ui.themeMode);
-    await prefs.setString(_kSkinId, ui.skinId);
-    await prefs.setString(_kAccentId, ui.accentId);
-    await prefs.setString(_kFontScale, ui.fontScale);
-    await prefs.setString(_kLang, ui.lang);
-    await prefs.setString(_kActiveTab, ui.activeTab.name);
-    await prefs.setBool(_kCompactWeek, ui.compactWeek);
-    await prefs.setString(_kTasksViewMode, ui.tasksViewMode);
-    await prefs.setBool(_kRemindersEnabled, ui.remindersEnabled);
-    await prefs.setBool(_kHapticsEnabled, ui.hapticsEnabled);
-    await prefs.setStringList(_kRecentSearches, ui.recentSearches.take(8).toList());
-    await prefs.setString(_kIgnoredUpdateVersion, ui.ignoredUpdateVersion);
+    await Future.wait<void>([
+      prefs.setString(_kThemeMode, ui.themeMode),
+      prefs.setString(_kSkinId, ui.skinId),
+      prefs.setString(_kAccentId, ui.accentId),
+      prefs.setString(_kFontScale, ui.fontScale),
+      prefs.setString(_kLang, ui.lang),
+      prefs.setString(_kActiveTab, ui.activeTab.name),
+      prefs.setBool(_kCompactWeek, ui.compactWeek),
+      prefs.setString(_kTasksViewMode, ui.tasksViewMode),
+      prefs.setBool(_kRemindersEnabled, ui.remindersEnabled),
+      prefs.setBool(_kHapticsEnabled, ui.hapticsEnabled),
+      prefs.setStringList(_kRecentSearches, ui.recentSearches.take(8).toList()),
+      prefs.setString(_kIgnoredUpdateVersion, ui.ignoredUpdateVersion),
+    ]);
   }
 
   Future<SyncConfig> loadSyncConfig() async {

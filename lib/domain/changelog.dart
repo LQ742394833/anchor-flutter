@@ -49,6 +49,20 @@ const Map<String, String> kChangelogTypeLabel = <String, String>{
 /// 更新日志（按版本倒序，首项为当前版本）。
 const List<ChangelogEntry> kChangelog = <ChangelogEntry>[
   ChangelogEntry(
+    version: '1.9.4',
+    date: '2026-12-26',
+    title: '存储空间补齐 + 关于页改版 + 语言选择 + 日程 FAB + 开关卡顿与返回键修复',
+    items: <ChangelogItem>[
+      ChangelogItem(type: 'feat', text: '存储空间页对齐 PWA：新增占用分布卡（Anchor 已用 / 其他已用 / 剩余可用）、缓存总数与「全部清除」按钮，四类缓存分区（知识库文档 / PDF 文档 / 图片附件 / 离线资源）各自可清'),
+      ChangelogItem(type: 'fix', text: '设置页二级子页按系统返回键先回到设置主列表，不再直接退出到知识库'),
+      ChangelogItem(type: 'opt', text: '修复「本地待办提醒」「触感反馈」两个开关切换时的卡顿：偏好写入并行化、提醒开关乐观切换、主题订阅收窄到真正用到的字段'),
+      ChangelogItem(type: 'feat', text: '界面语言改为点击后弹出选择面板，选中确认后才切换'),
+      ChangelogItem(type: 'opt', text: '日程页移除「排入新任务」按钮，改为与其他页面一致的右下角 44 直径 + 号悬浮按钮'),
+      ChangelogItem(type: 'feat', text: '关于锚点页改版：「检测新版本」行（有新版本时红点）+ 当前版本介绍（版本号 + 本版逐条变更），不再展示历史版本'),
+      ChangelogItem(type: 'feat', text: '启动检测到新版本不再自动下载：跳转到「关于锚点」页并点亮「检测新版本」红点，由用户选择「下载并安装」或「暂不更新」（暂不更新不写忽略版本，下次仍提示）'),
+    ],
+  ),
+  ChangelogEntry(
     version: '1.9.3',
     date: '2026-12-26',
     title: '启动升级改为居中进度弹框 + 日程/热力图去顶部空白 + 知识星球工具图标与回到中心 + 热力图默认一行 7 天',

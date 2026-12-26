@@ -19,7 +19,6 @@ import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
 import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
 import 'package:anchor_mobile/ui/widgets/motion.dart';
-import 'package:anchor_mobile/ui/widgets/update_progress_dialog.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -40,12 +39,24 @@ class _AnchorAppState extends ConsumerState<AnchorApp> {
 
   @override
   Widget build(BuildContext context) {
-    final prefs = ref.watch(workbenchProvider.select((s) => s.uiPrefs));
+    // v1.9.4：只订阅主题 / 字号真正用到的 4 个字段（记录按值比较），
+    // 开关「本地待办提醒 / 触感反馈」等无关偏好变化不再重建 MaterialApp 与整棵树，
+    // 修复设置页开关切换卡顿。触感总开关由 WorkbenchNotifier.updateUiPrefs 同步。
+    final style = ref.watch(workbenchProvider.select((s) => (
+      s.uiPrefs.themeMode,
+      s.uiPrefs.skinId,
+      s.uiPrefs.accentId,
+      s.uiPrefs.fontScale,
+    )));
+    final prefs = UiPrefs(
+      themeMode: style.$1,
+      skinId: style.$2,
+      accentId: style.$3,
+      fontScale: style.$4,
+    );
     // Toast 提到 MaterialApp.builder 层：设置页 / 文档页等 push 出来的全屏路由与底部抽屉
     // 都能看到 Toast，否则 Toast 留在 AnchorShell 的 Stack 里会被新路由盖住。
     final toast = ref.watch(workbenchProvider.select((s) => s.toast));
-    // 把「触感反馈」开关同步到全局 HapticTap，各调用点无需各自判断
-    HapticTap.setEnabled(prefs.hapticsEnabled);
 
     return MaterialApp(
       title: 'Anchor',
@@ -110,8 +121,8 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
     super.dispose();
   }
 
-  /// 启动后 2 秒静默检查更新：命中新版本（未被忽略且有下载地址）时弹出居中的升级进度弹框
-  /// （v1.9.3 起替代「直接跳转关于页」；点「立即更新」后原地显示下载进度条）。
+  /// 启动后 2 秒静默检查更新：命中新版本（未被忽略且有下载地址）时跳转到设置「关于锚点」页，
+  /// 「检测新版本」行出现红点并展开更新卡；**不自动下载**，用户可点「下载并安装」或「暂不更新」（v1.9.4）。
   /// 离线 / 限流 / 未发布 Release / 已忽略版本均静默跳过，不打扰用户。
   void _scheduleSilentUpdateCheck() {
     if (!Platform.isAndroid) return;
@@ -125,10 +136,10 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
         final navigator = Navigator.of(context);
         // 避免重复压栈（例如检查期间用户已手动打开设置页 / 已有弹层）
         if (navigator.canPop()) return;
-        await showDialog<void>(
-          context: context,
-          barrierDismissible: false,
-          builder: (_) => UpdateProgressDialog(update: res),
+        await navigator.push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => SettingsSheet(openAbout: true, initialUpdate: res),
+          ),
         );
       } catch (_) {
         // 静默检查失败（离线 / 网络错误）：忽略

@@ -7,6 +7,7 @@ import 'package:anchor_mobile/ui/sheets/task_editor_sheet.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
 import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
+import 'package:anchor_mobile/ui/widgets/motion.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -51,9 +52,11 @@ class _ScheduleTabState extends ConsumerState<ScheduleTab> {
         ? const ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
         : const ['日', '一', '二', '三', '四', '五', '六'];
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
+    return Stack(
       children: [
+        ListView(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
+          children: [
         // Calendar Header
         Row(
           children: [
@@ -215,21 +218,12 @@ class _ScheduleTabState extends ConsumerState<ScheduleTab> {
 
         const SizedBox(height: 16),
 
-        // Selected day header + Add button
+        // Selected day header（「排入新任务」按钮已改为右下角 FAB，v1.9.4）
         Row(
           children: [
             Text(
               '$_selectedDate · ${weekdayLabel(_selectedDate, lang: state.uiPrefs.lang)}',
               style: TextStyle(color: t.text1, fontSize: 15, fontWeight: FontWeight.w700),
-            ),
-            const Spacer(),
-            TextButton.icon(
-              onPressed: () => showAnchorSheet<void>(
-                context: context,
-                builder: (_) => TaskEditorSheet(initialDue: _selectedDate),
-              ),
-              icon: Icon(LucideIcons.plus, size: 15, color: t.accent),
-              label: Text(s.addToDay, style: TextStyle(color: t.accent, fontSize: 13)),
             ),
           ],
         ),
@@ -368,7 +362,34 @@ class _ScheduleTabState extends ConsumerState<ScheduleTab> {
                     ),
                   ),
                 )),
+          ],
         ],
+        ),
+
+        // 统一 44 直径正圆 FAB（与待办 / 知识库 / 随手记位置尺寸一致）：
+        // 带入当前选中日期新建任务，替代原来日期标题右侧的「排入新任务」按钮（v1.9.4）
+        Positioned(
+          right: 18,
+          bottom: 94,
+          child: ScaleOnPress(
+            pressedScale: 0.90,
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: FloatingActionButton(
+                heroTag: 'fab_schedule',
+                tooltip: s.addToDay,
+                shape: const CircleBorder(),
+                elevation: 3,
+                onPressed: () => showAnchorSheet<void>(
+                  context: context,
+                  builder: (_) => TaskEditorSheet(initialDue: _selectedDate),
+                ),
+                child: const Icon(LucideIcons.plus, size: 21),
+              ),
+            ),
+          ),
+        ),
       ],
     );
   }

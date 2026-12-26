@@ -16,6 +16,7 @@ import 'package:anchor_mobile/store/workbench_state.dart';
 import 'package:anchor_mobile/sync/remote_client.dart';
 import 'package:anchor_mobile/sync/repo_path.dart';
 import 'package:anchor_mobile/sync/sync_engine.dart';
+import 'package:anchor_mobile/ui/widgets/motion.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -163,8 +164,15 @@ class WorkbenchNotifier extends Notifier<WorkbenchState> {
 
   // ── UI Preferences ─────────────────────────────────────────────────────────
 
+  /// 更新 UI 偏好：先同步更新内存状态（界面立即响应），再异步落盘。
+  ///
+  /// v1.9.4：落盘改为 `Future.wait` 并行；全局触感开关 [HapticTap] 在这里同步，
+  /// 不再依赖 `AnchorApp.build` 每次重建时兜底（避免 watch 整份 uiPrefs 造成整树重建卡顿）。
   Future<void> updateUiPrefs(UiPrefs Function(UiPrefs) updater) async {
     final next = updater(state.uiPrefs);
+    if (next.hapticsEnabled != state.uiPrefs.hapticsEnabled) {
+      HapticTap.setEnabled(next.hapticsEnabled);
+    }
     state = state.copyWith(uiPrefs: next);
     await _prefs.saveUiPrefs(next);
   }
@@ -1126,11 +1134,26 @@ class WorkbenchNotifier extends Notifier<WorkbenchState> {
     await updateUiPrefs((p) => p.copyWith(recentSearches: const <String>[]));
   }
 
+  /// 切换「本地待办提醒」开关（v1.9.4 修复卡顿）。
+  ///
+  /// 原实现先 `await requestPermission()` 再落状态：系统权限弹窗 / 通道往返期间
+  /// 开关保持原样，视觉与手感上表现为「点了没反应、过一会儿才跳」。
+  /// 现在先乐观切换并立即刷新界面，权限被拒再回滚并提示。
   Future<void> toggleReminders(bool enabled) async {
-    if (enabled) {
-      await ReminderService.instance.requestPermission();
-    }
+    final prev = state.uiPrefs;
     await updateUiPrefs((p) => p.copyWith(remindersEnabled: enabled));
+    if (enabled) {
+      final granted = await ReminderService.instance.requestPermission();
+      if (!granted) {
+        // 权限被拒：回滚开关，避免显示已开启但实际不会提醒
+        await updateUiPrefs((p) => p.copyWith(remindersEnabled: prev.remindersEnabled));
+        showToast(
+          _s.t('未授予通知权限，无法开启本地待办提醒', 'Notification permission denied'),
+          isError: true,
+        );
+        return;
+      }
+    }
     final count = await ReminderService.instance.rescheduleAll(
       state.workspace.tasks,
       enabled: enabled,
