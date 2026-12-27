@@ -49,6 +49,20 @@ const Map<String, String> kChangelogTypeLabel = <String, String>{
 /// 更新日志（按版本倒序，首项为当前版本）。
 const List<ChangelogEntry> kChangelog = <ChangelogEntry>[
   ChangelogEntry(
+    version: '1.9.5',
+    date: '2026-12-27',
+    title: '更新说明显示版本变更 + 开关触感对齐 + 存储统计修复 + 启动过渡页 + 知识星球顶栏对齐 PWA',
+    items: <ChangelogItem>[
+      ChangelogItem(type: 'fix', text: '关于页更新卡改为显示本版本的逐条变更内容，不再展示 APK 下载链接与校验信息'),
+      ChangelogItem(type: 'fix', text: '修复「本地待办提醒」开关切换卡顿：开关状态先落库并立即提示，权限申请与提醒重排放到后台执行，启动时预热提醒服务'),
+      ChangelogItem(type: 'fix', text: '修复两个开关的触感反馈不一致：提醒与触感开关开启、关闭时都会按开关值给一次触感反馈'),
+      ChangelogItem(type: 'fix', text: '修复存储空间页「Anchor 已用」始终显示 0 B 的问题（软链目录被误跳过导致缓存与数据文件全部漏算）'),
+      ChangelogItem(type: 'feat', text: '首次启动新增品牌过渡页（图标 + 应用名 + 加载提示），并默认进入「待办」页签，消除底部菜单栏从日程滑到知识库的跳变'),
+      ChangelogItem(type: 'opt', text: '知识星球顶栏改版对齐 PWA：贴顶全宽玻璃条 + 星球徽章 + 标题与「N 星球 · M 航线 · K 篇待扫描」副标题 + 关闭按钮，第二行常驻搜索框与 5 个功能按钮'),
+      ChangelogItem(type: 'opt', text: '与 PWA 移动端版本号统一为 1.9.5'),
+    ],
+  ),
+  ChangelogEntry(
     version: '1.9.4',
     date: '2026-12-26',
     title: '存储空间补齐 + 关于页改版 + 语言选择 + 日程 FAB + 开关卡顿与返回键修复',
@@ -273,4 +287,56 @@ ChangelogEntry? getChangelogByVersion(String version) {
 /// 取当前版本的更新日志（找不到则回退到最新一条）。
 ChangelogEntry? getCurrentChangelog(String version) {
   return getChangelogByVersion(version) ?? (kChangelog.isEmpty ? null : kChangelog.first);
+}
+
+/// 判断远端 Release 正文中的某一行是否属于「下载信息噪音」。
+///
+/// 背景（v1.9.5）：Android release workflow 会把 APK 国内镜像 / GitHub 直连 /
+/// SHA-256 三行链接写进 Release 正文，启动更新弹框与「关于锚点」更新卡若直接展示
+/// Release 正文，用户看到的就是下载地址而不是版本变更内容。以下行一律过滤：
+/// - 含 URL（http/https）
+/// - 含 APK / SHA-256 / Anchor Flutter 等构建产物说明
+/// - Markdown 标题（#）、分隔线（---）、纯符号行
+bool _isReleaseNoiseLine(String line) {
+  final l = line.trim();
+  if (l.isEmpty) return true;
+  if (RegExp(r'^https?://', caseSensitive: false).hasMatch(l)) return true;
+  final lower = l.toLowerCase();
+  if (lower.contains('http://') || lower.contains('https://')) return true;
+  if (lower.contains('.apk')) return true;
+  if (l.contains('APK（') || l.contains('APK(') || lower.contains('sha-256') || lower.contains('sha256')) {
+    return true;
+  }
+  if (lower.contains('anchor flutter') || l.contains('国内镜像') || l.contains('直连')) return true;
+  if (RegExp(r'^#{1,6}\s').hasMatch(l)) return true;
+  if (RegExp(r'^[-=*_]{3,}$').hasMatch(l)) return true;
+  return false;
+}
+
+/// 从远端 Release 正文中抽取「可读的版本变更条目」。
+///
+/// 规则：
+/// 1. 优先取内置 [kChangelog] 中该版本（去掉前导 v）的逐条变更，保持与关于页、
+///    PWA 同一口径；内置无记录时（例如刚打 tag 尚未补 changelog 的版本）再回退。
+/// 2. 回退时按行解析 Release 正文：过滤链接 / APK / SHA-256 等下载信息噪音，
+///    去掉列表前缀（`- ` / `* ` / `• ` / `1. `），保留纯文本条目，最多 12 条。
+/// 3. 回退条目的 [ChangelogItem.type] 置为空串，界面不渲染类别标签（远端正文
+///    没有 feat/fix/opt 分类，硬贴标签会误导）。
+List<ChangelogItem> updateHighlights(String version, String releaseNotes) {
+  final entry = getChangelogByVersion(version);
+  if (entry != null && entry.items.isNotEmpty) {
+    return entry.items;
+  }
+  final out = <ChangelogItem>[];
+  for (final raw in releaseNotes.split(RegExp(r'\r?\n'))) {
+    if (_isReleaseNoiseLine(raw)) continue;
+    var text = raw.trim();
+    text = text.replaceFirst(RegExp(r'^[-*•]\s+'), '');
+    text = text.replaceFirst(RegExp(r'^\d+[.、)]\s*'), '');
+    text = text.trim();
+    if (text.isEmpty) continue;
+    out.add(ChangelogItem(type: '', text: text));
+    if (out.length >= 12) break;
+  }
+  return out;
 }

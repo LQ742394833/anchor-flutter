@@ -55,7 +55,10 @@ class MainActivity : FlutterActivity() {
                     // 遍历 dataDir 可能耗时，放到后台线程执行，避免卡住主线程。
                     Thread {
                         try {
-                            val dataDir = applicationInfo.dataDir
+                            // v1.9.5：/data/user/0 本身是 /data/data 的软链，必须先取规范路径作为
+                            // 遍历根，否则子目录 absolutePath（/data/user/0/...）与 canonicalPath
+                            // （/data/data/...）不一致，全部被误判成软链跳过，统计结果恒为 0 B
+                            val dataDir = File(applicationInfo.dataDir).canonicalPath
                             val appBytes = dirSize(File(dataDir))
                             val stat = StatFs(dataDir)
                             val total = stat.blockCountLong * stat.blockSizeLong
@@ -77,11 +80,21 @@ class MainActivity : FlutterActivity() {
     }
 
     /// 递归统计目录下所有普通文件的字节数（跳过符号链接，单文件失败忽略）
+    ///
+    /// v1.9.5：入口先对根目录取 canonicalPath，保证后续 listFiles() 产出的子项
+    /// absolutePath 都已在规范路径下（files / cache / code_cache / no_backup 等全部纳入），
+    /// 这样 [isSymlink] 的 canonicalPath != absolutePath 判定只对真正的软链生效。
     private fun dirSize(dir: File): Long {
         if (!dir.exists()) return 0L
+        val root = try {
+            dir.canonicalFile
+        } catch (_: Exception) {
+            dir
+        }
+        if (!root.exists()) return 0L
         var total = 0L
         val stack = ArrayDeque<File>()
-        stack.addLast(dir)
+        stack.addLast(root)
         while (stack.isNotEmpty()) {
             val cur = stack.removeLast()
             val children = cur.listFiles() ?: continue
@@ -101,6 +114,9 @@ class MainActivity : FlutterActivity() {
     }
 
     /// 判断是否为符号链接：用 canonicalPath 与 absolutePath 对比，兼容 minSdk 24（不依赖 API 26 的 NIO）
+    ///
+    /// 前提：调用方传入的 [File] 必须由规范根目录逐级 listFiles 得到（见 [dirSize]），
+    /// 否则父路径本身含软链段会导致所有子项都被误判。
     private fun File.isSymlink(): Boolean {
         return try {
             canonicalPath != absolutePath

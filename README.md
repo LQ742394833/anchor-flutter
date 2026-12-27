@@ -7,7 +7,7 @@
 ```text
 d:\workspace\anchor\
 ├── anchor\           # PC 端（Tauri + React，零侵入）
-├── anchor-pwa\       # 移动端 PWA + Capacitor 版（线上可用基线 v1.9.4）
+├── anchor-pwa\       # 移动端 PWA + Capacitor 版（线上可用基线 v1.9.5）
 └── anchor-flutter\   # 本仓库：移动端 Flutter 原生版（Android + iOS）
 ```
 
@@ -17,7 +17,7 @@ d:\workspace\anchor\
 - 架构与可行性评估：[docs/FLUTTER_MIGRATION.md](./docs/FLUTTER_MIGRATION.md)
 - 分阶段迁移与验收清单：[docs/FLUTTER_CHECKLIST.md](./docs/FLUTTER_CHECKLIST.md)
 
-### 等价基线规格与视觉参考（v1.9.4 全量对齐）
+### 等价基线规格与视觉参考（v1.9.5 全量对齐）
 - 功能清单与交互细节：[docs/FEATURES.md](./docs/FEATURES.md)
 - 仓库分片与数据契约：[docs/DATA-MODEL.md](./docs/DATA-MODEL.md)
 - 同步协议与三数据源映射：[docs/SYNC-PROTOCOL.md](./docs/SYNC-PROTOCOL.md)
@@ -27,4 +27,4 @@ d:\workspace\anchor\
 
 ## 当前阶段
 
-- **状态**：v1.9.4 已发布（Android 签名 APK 走 GitHub Releases，iOS 走 Codemagic/本地 Xcode 构建）；本轮完成存储空间对齐 PWA（分布卡 + 总数 + 全部清除 + 四类分区）、设置页子页返回键回到主列表、开关卡顿修复、语言选择面板、日程页 FAB、关于页改版（检测新版本红点 + 当前版本介绍）与启动检测新版本不再自动下载。分阶段进度见 [docs/FLUTTER_CHECKLIST.md](./docs/FLUTTER_CHECKLIST.md)。
+- **状态**：v1.9.5 已发布（Android 签名 APK 走 GitHub Releases，iOS 走 Codemagic/本地 Xcode 构建）；本轮完成更新说明改显示版本变更内容、开关卡顿与触感修复、存储空间已用 0 B 修复、首次启动过渡页与默认待办页签、知识星球顶栏对齐 PWA。分阶段进度见 [docs/FLUTTER_CHECKLIST.md](./docs/FLUTTER_CHECKLIST.md)。

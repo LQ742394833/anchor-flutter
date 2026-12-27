@@ -26,20 +26,32 @@ class HapticTap {
     _enabled = enabled;
   }
 
+  /// 最近一次实际发出的触感反馈名称（仅测试断言用，正常运行不读取）。
+  ///
+  /// v1.9.5：设置页开关切换的触感回归测试通过它确认「该震的时候确实震了」，
+  /// 不依赖平台通道（widget test 中 HapticFeedback 无副作用但也不可观测）。
+  static String? lastFeedback;
+
   /// 轻触反馈：对应 Android 的 `KEYBOARD_TAP` 级别，足够轻但可感知。
   ///
   /// 平台差异说明：
   /// - Android：依赖系统「触感反馈」总开关；部分国产 ROM 即使应用请求也可能无感，
   ///   因此不能把关键交互做成只靠震动反馈；
   /// - iOS：走 `UIImpactFeedbackGenerator` 轻反馈，不受系统总开关影响。
-  static Future<void> tap() async {
-    if (!_enabled) return;
+  ///
+  /// [allowedOverride]（v1.9.5）：设置页「触感反馈」开关自身的切换，需要在
+  /// `updateUiPrefs` 更新静态开关之前就给出一次反馈（对齐 PWA `tapHaptic(8, next)`），
+  /// 传 true 可绕过当前静态开关；其余调用点不传，仍受总开关控制。
+  static Future<void> tap({bool allowedOverride = false}) async {
+    if (!allowedOverride && !_enabled) return;
+    lastFeedback = 'tap';
     await HapticFeedback.selectionClick();
   }
 
   /// 稍微明确一档的反馈，用于拖拽开始、删除确认等动作。
   static Future<void> medium() async {
     if (!_enabled) return;
+    lastFeedback = 'medium';
     await HapticFeedback.lightImpact();
   }
 }

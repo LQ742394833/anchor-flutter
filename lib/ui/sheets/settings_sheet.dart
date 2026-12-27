@@ -287,8 +287,9 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           title: s.t('本地待办提醒', 'Local Reminders'),
           checked: prefs.remindersEnabled,
           onChanged: (next) {
-            // 关闭前先震动一下让用户有感知；开启时由 HapticTap 读最新状态
-            if (!next) HapticTap.tap();
+            // v1.9.5：开 / 关都给一次轻触感（触感总开关关闭时 HapticTap 内部自然不震），
+            // 修复「关闭有触感、开启没触感」的不一致
+            HapticTap.tap();
             // 乐观切换：notifier 先落状态再申请权限（被拒自动回滚），点击即刻响应
             notifier.toggleReminders(next);
           },
@@ -300,9 +301,10 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           title: s.t('触感反馈', 'Haptic Feedback'),
           checked: prefs.hapticsEnabled,
           onChanged: (next) {
-            // 切换本身按目标值给一次反馈：开启时能立刻感知，关闭时不震
-            // 全局开关由 WorkbenchNotifier.updateUiPrefs 同步，这里不再重复设置
-            if (next) HapticTap.tap();
+            // v1.9.5：开启时绕过当前静态开关立刻震一次（对齐 PWA tapHaptic(8, next)），
+            // 修复开启瞬间 _enabled 仍为 false 导致「开、关都没触感」的问题；
+            // 关闭时用户主动关掉触感，不再震。静态开关由 updateUiPrefs 随后同步。
+            if (next) HapticTap.tap(allowedOverride: true);
             notifier.updateUiPrefs((p) => p.copyWith(hapticsEnabled: next));
           },
         ),
@@ -1305,7 +1307,9 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
   Widget _buildUpdateCard(BuildContext context, AnchorStrings s) {
     final t = context.tokens;
     final upd = _latestUpdate!;
-    final notes = upd.releaseNotes.trim();
+    // v1.9.5：更新说明不再直接贴 Release 正文（workflow 写入的是 APK 下载链接与 SHA-256），
+    // 改为优先取内置 changelog 的逐条变更，缺失时回退到过滤掉链接噪音后的正文条目
+    final highlights = updateHighlights(upd.latestVersion, upd.releaseNotes);
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
       decoration: BoxDecoration(
@@ -1343,12 +1347,51 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
               ),
             ],
           ),
-          if (notes.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              notes.length > 400 ? notes.substring(0, 400) : notes,
-              style: TextStyle(color: t.text2, fontSize: 12, height: 1.6),
-            ),
+          if (highlights.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            // 逐条渲染版本变更（对齐「当前版本卡」的类型标签样式）；远端正文没有类别时
+            // type 为空串，不显示标签只显示正文
+            ...highlights.map((it) => Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (it.type.isNotEmpty) ...[
+                        Container(
+                          margin: const EdgeInsets.only(top: 2),
+                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: it.type == 'feat'
+                                ? t.accentSoft
+                                : it.type == 'fix'
+                                    ? t.statusRedSoft
+                                    : t.bgSubtle,
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: Text(
+                            kChangelogTypeLabel[it.type] ?? it.type,
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: it.type == 'feat'
+                                  ? t.accent
+                                  : it.type == 'fix'
+                                      ? t.statusRed
+                                      : t.text3,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                      ],
+                      Expanded(
+                        child: Text(
+                          it.text,
+                          style: TextStyle(color: t.text2, fontSize: 12, height: 1.5),
+                        ),
+                      ),
+                    ],
+                  ),
+                )),
           ],
           if (_updateMessage != null && _downloadProgress == null) ...[
             const SizedBox(height: 8),

@@ -12,7 +12,9 @@ class UiPrefs {
     this.accentId = 'green',
     this.fontScale = 'md', // 'sm' | 'md' | 'lg' | 'xl'
     this.lang = 'zh', // 'zh' | 'en'
-    this.activeTab = AnchorTab.knowledge,
+    // v1.9.5：首次启动默认落在第一个页签「待办」（过去默认 knowledge，
+    // 首帧按默认值建好底部指示器后再滑到上次页签，肉眼可见从日程跳到知识库）
+    this.activeTab = AnchorTab.tasks,
     this.compactWeek = true,
     this.tasksViewMode = 'list', // 'list' | 'status' | 'project'
     this.remindersEnabled = false,
@@ -107,7 +109,7 @@ class PrefsStore {
     final tabName = prefs.getString(_kActiveTab);
     final activeTab = AnchorTab.values.firstWhere(
       (t) => t.name == tabName,
-      orElse: () => AnchorTab.knowledge,
+      orElse: () => AnchorTab.tasks,
     );
     return UiPrefs(
       themeMode: prefs.getString(_kThemeMode) ?? 'dark',

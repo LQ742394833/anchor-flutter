@@ -97,6 +97,13 @@ void main() {
     expect(find.text('暂不更新'), findsOneWidget);
     expect(find.text('下载并安装'), findsOneWidget);
     // 当前版本介绍：当前版本号 + 本版 changelog 标题
+    // v1.9.5 起更新卡条目更长，「当前版本」区域需要滚动到可见后再断言（列表懒构建）
+    await tester.scrollUntilVisible(
+      find.text('当前版本'),
+      220,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     expect(find.text('当前版本'), findsOneWidget);
     expect(find.text('v$kAppVersion'), findsWidgets);
     // 历史版本入口与分区标签已移除（changelog 正文里出现「历史版本」字样不算）

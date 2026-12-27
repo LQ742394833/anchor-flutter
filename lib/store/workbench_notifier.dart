@@ -80,6 +80,16 @@ class WorkbenchNotifier extends Notifier<WorkbenchState> {
     }
   }
 
+  /// 预热后台服务（v1.9.5）：把通知插件的时区数据解析与初始化移出
+  /// 首次点击「本地待办提醒」开关的交互路径，避免第一次点开关时在主 isolate
+  /// 同步解析整包时区数据而明显卡顿。仅在应用启动完成后的空闲帧调用一次。
+  static bool _warmedUp = false;
+  void warmUpServices() {
+    if (_warmedUp) return;
+    _warmedUp = true;
+    unawaited(ReminderService.instance.ensureInitialized());
+  }
+
   void _listenConnectivity() {
     try {
       _connSub?.cancel();
@@ -1134,19 +1144,36 @@ class WorkbenchNotifier extends Notifier<WorkbenchState> {
     await updateUiPrefs((p) => p.copyWith(recentSearches: const <String>[]));
   }
 
-  /// 切换「本地待办提醒」开关（v1.9.4 修复卡顿）。
+  /// 切换「本地待办提醒」开关（v1.9.4 修复卡顿，v1.9.5 修复首点卡顿）。
   ///
-  /// 原实现先 `await requestPermission()` 再落状态：系统权限弹窗 / 通道往返期间
-  /// 开关保持原样，视觉与手感上表现为「点了没反应、过一会儿才跳」。
-  /// 现在先乐观切换并立即刷新界面，权限被拒再回滚并提示。
+  /// v1.9.4：先乐观切换并立即刷新界面，权限被拒再回滚并提示。
+  /// v1.9.5：
+  /// - 应用启动后在空闲时预热 [ReminderService.ensureInitialized]（`tzdata.initializeTimeZones()`
+  ///   首次解析整包时区数据在主 isolate 上，放在首次点击路径会让开关明显卡一下）；
+  /// - 开关点击后先落状态 + 立即 toast，通知权限申请与全量重排（`cancelAll` +
+  ///   最多 64 次 `zonedSchedule` 平台通道）全部丢到后台执行，不再阻塞手感。
   Future<void> toggleReminders(bool enabled) async {
     final prev = state.uiPrefs;
-    await updateUiPrefs((p) => p.copyWith(remindersEnabled: enabled));
+    // 状态与落盘优先：await 一次 saveUiPrefs 让内存态立刻生效（界面立刻切换）
+    state = state.copyWith(
+      uiPrefs: state.uiPrefs.copyWith(remindersEnabled: enabled),
+    );
+    unawaited(_prefs.saveUiPrefs(state.uiPrefs));
+    showToast(
+      enabled
+          ? _s.t('已开启提醒', 'Reminders on')
+          : _s.t('已关闭本地提醒', 'Local reminders off'),
+    );
+    unawaited(_applyReminders(enabled, prev.remindersEnabled));
+  }
+
+  /// 提醒开关的副作用：申请权限（仅开启）→ 重排全部提醒；权限被拒回滚开关并提示。
+  Future<void> _applyReminders(bool enabled, bool prevEnabled) async {
     if (enabled) {
       final granted = await ReminderService.instance.requestPermission();
       if (!granted) {
         // 权限被拒：回滚开关，避免显示已开启但实际不会提醒
-        await updateUiPrefs((p) => p.copyWith(remindersEnabled: prev.remindersEnabled));
+        await updateUiPrefs((p) => p.copyWith(remindersEnabled: prevEnabled));
         showToast(
           _s.t('未授予通知权限，无法开启本地待办提醒', 'Notification permission denied'),
           isError: true,
@@ -1154,14 +1181,10 @@ class WorkbenchNotifier extends Notifier<WorkbenchState> {
         return;
       }
     }
-    final count = await ReminderService.instance.rescheduleAll(
+    // 全量重排（cancelAll + 逐条 zonedSchedule）在后台跑完即可，不再二次弹 toast 打扰
+    await ReminderService.instance.rescheduleAll(
       state.workspace.tasks,
       enabled: enabled,
-    );
-    showToast(
-      enabled
-          ? _s.t('已开启提醒（已排期 $count 条）', 'Reminders on ($count scheduled)')
-          : _s.t('已关闭本地提醒', 'Local reminders off'),
     );
   }
 

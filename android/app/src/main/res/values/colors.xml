@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v1.9.5：启动窗口与 Flutter 首帧之间的背景色。
+         默认主题是深色（nautical_dark 画布 #151E26），原生启动页若用白色会闪一下白屏，
+         这里统一成暗色画布色，与 App 首帧无缝衔接。 -->
+    <color name="anchor_launch_background">#151E26</color>
+</resources>

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:anchor_mobile/domain/doc_sync.dart';
 import 'package:anchor_mobile/domain/knowledge_graph.dart';
 import 'package:anchor_mobile/l10n/strings.dart';
 import 'package:anchor_mobile/store/workbench_notifier.dart';
@@ -58,7 +59,6 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
   String? _selectedPath;
   bool _orbitMotion = true;
   bool _hideOrphans = false;
-  bool _searchOpen = false;
   bool _loadingInitial = true;
   bool _scanning = false;
   int _scanDone = 0;
@@ -82,6 +82,7 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
   void initState() {
     super.initState();
     _ticker = createTicker(_onTick)..start();
+    _searchCtrl.addListener(_onSearchChanged);
     _loadInitialGraph();
     // 进入页面即放开横竖屏（默认仍由系统保持竖屏，只有用户点「切换横屏」才真的转）
     _applyOrientation(landscape: false, allowLandscape: true);
@@ -92,9 +93,15 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
     // 离开页面必须恢复全局竖屏限制，否则其他页签会被转动成横屏
     _applyOrientation(landscape: false, allowLandscape: false);
     _ticker.dispose();
+    _searchCtrl.removeListener(_onSearchChanged);
     _searchCtrl.dispose();
     _searchFocus.dispose();
     super.dispose();
+  }
+
+  /// 搜索框内容变化（含程序清空）统一走监听刷新，保证下拉浮层随输入即时显示/收起
+  void _onSearchChanged() {
+    if (mounted) setState(() {});
   }
 
   /// 设置系统屏幕方向：
@@ -258,14 +265,24 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
     return _layoutNodes.where((n) => n.totalDegree > 0).toList();
   }
 
+  /// 尚未缓存正文的 Markdown 文档星球数量（对齐 PWA `uncachedMdPaths.length`）：
+  /// 副标题里的「K 篇待扫描」据此显示，0 时隐藏
+  int get _uncachedMdCount {
+    var count = 0;
+    for (final n in _graph.nodes) {
+      if (isMarkdownDocPath(n.path) && !_docContents.containsKey(n.path)) count++;
+    }
+    return count;
+  }
+
   /// 计算当前可见区域的遮挡内边距：顶部是悬浮顶栏（含安全区与 8px 外边距），
   /// 底部是常驻缩放条（约 66）或选中星球时的信息卡（约 190）。
   ({double top, double bottom}) _fitInsets() {
-    final mq = MediaQuery.of(context);
     final box = _topBarKey.currentContext?.findRenderObject() as RenderBox?;
-    final barHeight = (box != null && box.hasSize) ? box.size.height : 88.0;
+    // v1.9.5：新顶栏是贴顶全宽玻璃条，key 挂在最外层 Container 上，高度已包含状态栏安全区
+    final barHeight = (box != null && box.hasSize) ? box.size.height : 108.0;
     return (
-      top: mq.padding.top + 8 + barHeight,
+      top: barHeight + 8,
       bottom: _selectedPath != null ? 190.0 : 66.0,
     );
   }
@@ -331,10 +348,7 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
   }
 
   void _handleTapUp(TapUpDetails details) {
-    if (_searchOpen) {
-      setState(() => _searchOpen = false);
-      _searchFocus.unfocus();
-    }
+    if (_searchFocus.hasFocus) _searchFocus.unfocus();
     final tap = details.localPosition;
     final visualScale = computePlanetVisualScale(_camScale);
     final visible = _visibleNodes;
@@ -533,214 +547,263 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
             ),
           ),
 
-          // 3. Top floating LiquidGlass control bar
+          // 3. Top full-width glass header bar（v1.9.5 对齐 PWA 知识星球顶栏）
+          // 第一行：返回（横屏隐藏）+ 星球徽章 + 标题与副标题（N 星球 · M 航线 · K 篇待扫描）+ 关闭
+          // 第二行：常驻圆角搜索框「搜索飞跃定位…」+ 5 个功能按钮（横竖屏 / 星轨律动 / 隐藏孤星 / 回到中心 / 扫描全图）
           Positioned(
             top: 0,
             left: 0,
             right: 0,
-            child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // 顶栏分两行：第一行 = 返回按钮 + 标题&副标题（完整可读，不被工具按钮挤压）；
-                    // 第二行 = 6 个工具按钮横向排布，小屏可横向滚动不溢出。
-                    LiquidGlassSurface(
-                      key: _topBarKey,
-                      borderRadius: BorderRadius.circular(18),
-                      blur: 18,
-                      padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              // 横屏模式隐藏返回按钮，竖屏才显示（横屏顶栏空间留给标题与工具按钮）
-                              if (!_isLandscapeMode) ...[
-                                AnchorSquareIconButton(
-                                  icon: LucideIcons.arrowLeft,
-                                  tooltip: s.close,
-                                  iconSize: 18,
-                                  onTap: () => Navigator.of(context).pop(),
-                                ),
-                                const SizedBox(width: 8),
-                              ],
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      s.t('知识星球', 'Knowledge Planet'),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: t.text1,
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                    Text(
-                                      _scanning
-                                          ? s.t('扫描中 $_scanDone/$_scanTotal…', 'Scanning $_scanDone/$_scanTotal…')
-                                          : s.t(
-                                              '${visibleNodes.length} 星球 · ${visibleEdges.length} 航线',
-                                              '${visibleNodes.length} planets · ${visibleEdges.length} routes',
-                                            ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(color: t.text3, fontSize: 11),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              spacing: 6,
-                              children: [
-                                // 横竖屏切换：实线竖屏矩形 + 虚线横屏矩形（参考设计图）
-                                _ControlIconBtn(
-                                  customIcon: RotateDeviceGlyph(
-                                    size: 17,
-                                    color: _landscapeEnabled ? t.accent : t.text2,
-                                  ),
-                                  tooltip: _landscapeEnabled
-                                      ? s.t('恢复竖屏', 'Portrait')
-                                      : s.t('切换横屏', 'Landscape'),
-                                  active: _landscapeEnabled,
-                                  onPressed: _toggleLandscape,
-                                ),
-                                _ControlIconBtn(
-                                  icon: LucideIcons.search,
-                                  tooltip: s.t('搜索星球', 'Search Planet'),
-                                  active: _searchOpen,
-                                  onPressed: () {
-                                    setState(() => _searchOpen = !_searchOpen);
-                                    if (_searchOpen) {
-                                      _searchFocus.requestFocus();
-                                    } else {
-                                      _searchFocus.unfocus();
-                                    }
-                                  },
-                                ),
-                                _ControlIconBtn(
-                                  icon: LucideIcons.sparkles,
-                                  tooltip: s.t('星轨律动', 'Orbit Motion'),
-                                  active: _orbitMotion,
-                                  onPressed: () => setState(() => _orbitMotion = !_orbitMotion),
-                                ),
-                                _ControlIconBtn(
-                                  icon: _hideOrphans ? LucideIcons.eyeOff : LucideIcons.eye,
-                                  tooltip: s.t('隐藏孤星', 'Hide Orphans'),
-                                  active: _hideOrphans,
-                                  onPressed: () {
-                                    setState(() {
-                                      _hideOrphans = !_hideOrphans;
-                                      if (_hideOrphans &&
-                                          _selectedPath != null &&
-                                          (_nodeMap[_selectedPath]?.totalDegree ?? 0) == 0) {
-                                        _selectedPath = null;
-                                      }
-                                    });
-                                  },
-                                ),
-                                // 回到中心（聚焦）：圆环 + 四向内刻度准星
-                                _ControlIconBtn(
-                                  customIcon: FocusCenterGlyph(size: 17, color: t.text2),
-                                  tooltip: s.t('回到中心', 'Center Focus'),
-                                  active: false,
-                                  onPressed: () => _fitAll(animated: true),
-                                ),
-                                _ControlIconBtn(
-                                  icon: LucideIcons.radar,
-                                  tooltip: s.t('扫描全库', 'Scan Library'),
-                                  active: _scanning,
-                                  loading: _scanning,
-                                  onPressed: _scanning ? null : () => _scanFullLibrary(s),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
+            child: Container(
+              key: _topBarKey,
+              padding: EdgeInsets.only(
+                top: MediaQuery.of(context).padding.top + 10,
+                left: 12,
+                right: 12,
+                bottom: 10,
+              ),
+              decoration: BoxDecoration(
+                color: t.glass.withValues(alpha: isDark ? 0.62 : 0.78),
+                border: Border(
+                  bottom: BorderSide(
+                    color: isDark ? Colors.white.withValues(alpha: 0.08) : t.hairlineSoft,
+                    width: 0.5,
+                  ),
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      // 横屏模式隐藏返回按钮，竖屏才显示（与 PWA 一致）
+                      if (!_isLandscapeMode) ...[
+                        AnchorSquareIconButton(
+                          icon: LucideIcons.chevronLeft,
+                          tooltip: s.t('返回知识库', 'Back to Library'),
+                          size: 34,
+                          radius: 10,
+                          iconSize: 18,
+                          iconColor: t.text1,
+                          onTap: () => Navigator.of(context).pop(),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      // 星球轨道徽章：30×30 圆角 9，accentSoft 底 + accent 图标（对齐 PWA）
+                      Container(
+                        width: 30,
+                        height: 30,
+                        decoration: BoxDecoration(
+                          color: t.accentSoft,
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: Icon(LucideIcons.orbit, size: 17, color: t.accent),
                       ),
-                    ),
-
-                    // Expandable search bar + match dropdown
-                    if (_searchOpen) ...[
-                      const SizedBox(height: 8),
-                      LiquidGlassSurface(
-                        borderRadius: BorderRadius.circular(16),
-                        blur: 18,
-                        padding: const EdgeInsets.fromLTRB(12, 4, 6, 4),
+                      const SizedBox(width: 8),
+                      Expanded(
                         child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            TextField(
-                              controller: _searchCtrl,
-                              focusNode: _searchFocus,
-                              onChanged: (_) => setState(() {}),
-                              style: TextStyle(color: t.text1, fontSize: 13.5),
-                              decoration: InputDecoration(
-                                border: InputBorder.none,
-                                enabledBorder: InputBorder.none,
-                                focusedBorder: InputBorder.none,
-                                filled: false,
-                                isDense: true,
-                                contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                                hintText: s.t('输入文档标题或路径飞跃定位…', 'Search planet title or path…'),
-                                hintStyle: TextStyle(color: t.text4, fontSize: 13),
-                                suffixIcon: _searchCtrl.text.isNotEmpty
-                                    ? IconButton(
-                                        icon: Icon(LucideIcons.x, size: 15, color: t.text3),
-                                        onPressed: () {
-                                          _searchCtrl.clear();
-                                          setState(() {});
-                                        },
-                                      )
-                                    : null,
+                            Text(
+                              s.t('知识星球', 'Knowledge Planet'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: t.text1,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                height: 1.2,
                               ),
                             ),
-                            if (searchMatches.isNotEmpty) ...[
-                              Divider(height: 1, color: t.hairline),
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(maxHeight: 220),
+                            const SizedBox(height: 1),
+                            Text(
+                              _scanning
+                                  ? s.t('扫描中 $_scanDone/$_scanTotal…', 'Scanning $_scanDone/$_scanTotal…')
+                                  : s.t(
+                                      '${visibleNodes.length} 星球 · ${visibleEdges.length} 航线'
+                                      '${_uncachedMdCount > 0 ? ' · $_uncachedMdCount 篇待扫描' : ''}',
+                                      '${visibleNodes.length} planets · ${visibleEdges.length} routes'
+                                      '${_uncachedMdCount > 0 ? ' · $_uncachedMdCount to scan' : ''}',
+                                    ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: t.text3, fontSize: 11, height: 1.3),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      // 关闭按钮：与 PWA 一致的 X（右上角固定）
+                      AnchorSquareIconButton(
+                        icon: LucideIcons.x,
+                        tooltip: s.t('关闭知识星球', 'Close Planet'),
+                        size: 34,
+                        radius: 10,
+                        iconSize: 16,
+                        iconColor: t.text1,
+                        onTap: () => Navigator.of(context).pop(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  // 第二行：搜索框 + 功能按钮同一行，窄屏搜索框自适应收缩，按钮不换行
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Container(
+                          height: 32,
+                          decoration: BoxDecoration(
+                            color: t.bgSubtle,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: t.hairlineSoft, width: 0.8),
+                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 9),
+                          child: Row(
+                            children: [
+                              Icon(LucideIcons.search, size: 13, color: t.text3),
+                              const SizedBox(width: 5),
+                              Expanded(
+                                child: TextField(
+                                  controller: _searchCtrl,
+                                  focusNode: _searchFocus,
+                                  onTap: () => setState(() {}),
+                                  textInputAction: TextInputAction.search,
+                                  style: TextStyle(
+                                    color: t.text1,
+                                    fontSize: 12,
+                                    height: 1.2,
+                                  ),
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
+                                    filled: false,
+                                    contentPadding: EdgeInsets.zero,
+                                    hintText: s.t('搜索飞跃定位…', 'Search and fly to…'),
+                                    hintStyle: TextStyle(color: t.text3, fontSize: 12, height: 1.2),
+                                  ),
+                                ),
+                              ),
+                              if (_searchCtrl.text.isNotEmpty)
+                                GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () {
+                                    _searchCtrl.clear();
+                                    setState(() {});
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(left: 4),
+                                    child: Icon(LucideIcons.x, size: 13, color: t.text3),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      // 横竖屏切换：实线竖屏矩形 + 虚线横屏矩形（参考设计图）
+                      _ControlIconBtn(
+                        customIcon: RotateDeviceGlyph(
+                          size: 17,
+                          color: _landscapeEnabled ? t.accent : t.text2,
+                        ),
+                        tooltip: _landscapeEnabled
+                            ? s.t('恢复竖屏', 'Portrait')
+                            : s.t('切换横屏', 'Landscape'),
+                        active: _landscapeEnabled,
+                        onPressed: _toggleLandscape,
+                      ),
+                      const SizedBox(width: 6),
+                      _ControlIconBtn(
+                        icon: LucideIcons.sparkles,
+                        tooltip: s.t('星轨律动', 'Orbit Motion'),
+                        active: _orbitMotion,
+                        onPressed: () => setState(() => _orbitMotion = !_orbitMotion),
+                      ),
+                      const SizedBox(width: 6),
+                      // 隐藏孤星：固定用 eyeOff 图标（对齐 PWA），激活时 accent 高亮
+                      _ControlIconBtn(
+                        icon: LucideIcons.eyeOff,
+                        tooltip: _hideOrphans
+                            ? s.t('显示孤星', 'Show Orphans')
+                            : s.t('隐藏孤星', 'Hide Orphans'),
+                        active: _hideOrphans,
+                        onPressed: () {
+                          setState(() {
+                            _hideOrphans = !_hideOrphans;
+                            if (_hideOrphans &&
+                                _selectedPath != null &&
+                                (_nodeMap[_selectedPath]?.totalDegree ?? 0) == 0) {
+                              _selectedPath = null;
+                            }
+                          });
+                        },
+                      ),
+                      const SizedBox(width: 6),
+                      // 回到中心（聚焦）：圆环 + 四向内刻度准星
+                      _ControlIconBtn(
+                        customIcon: FocusCenterGlyph(size: 17, color: t.text2),
+                        tooltip: s.t('回到中心', 'Center Focus'),
+                        active: false,
+                        onPressed: () => _fitAll(animated: true),
+                      ),
+                      const SizedBox(width: 6),
+                      _ControlIconBtn(
+                        icon: LucideIcons.radar,
+                        tooltip: s.t('扫描全图', 'Scan Library'),
+                        active: _scanning,
+                        loading: _scanning,
+                        onPressed: _scanning ? null : () => _scanFullLibrary(s),
+                      ),
+                    ],
+                  ),
+                  // 搜索结果下拉浮层（有输入时展开，对齐 PWA 绝对定位在搜索框下方）
+                  if (_searchCtrl.text.trim().isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: LiquidGlassSurface(
+                        borderRadius: BorderRadius.circular(12),
+                        blur: 18,
+                        padding: const EdgeInsets.all(4),
+                        child: searchMatches.isEmpty
+                            ? Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+                                child: Center(
+                                  child: Text(
+                                    s.t('未找到匹配的文档星球', 'No matching planets'),
+                                    style: TextStyle(color: t.text3, fontSize: 12),
+                                  ),
+                                ),
+                              )
+                            : ConstrainedBox(
+                                constraints: const BoxConstraints(maxHeight: 240),
                                 child: ListView.builder(
                                   shrinkWrap: true,
-                                  padding: const EdgeInsets.symmetric(vertical: 4),
+                                  padding: const EdgeInsets.symmetric(vertical: 2),
                                   itemCount: searchMatches.length,
                                   itemBuilder: (ctx, i) {
                                     final item = searchMatches[i];
                                     return InkWell(
-                                      borderRadius: BorderRadius.circular(10),
+                                      borderRadius: BorderRadius.circular(8),
                                       onTap: () {
                                         if (_hideOrphans && item.totalDegree == 0) {
                                           _hideOrphans = false;
                                         }
-                                        _searchOpen = false;
+                                        _searchCtrl.clear();
                                         _searchFocus.unfocus();
                                         _flyToNode(item, select: true);
                                       },
                                       child: Padding(
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                                         child: Row(
                                           children: [
-                                            Icon(
-                                              item.isPdf ? LucideIcons.fileText : LucideIcons.orbit,
-                                              size: 14,
-                                              color: t.accent,
-                                            ),
-                                            const SizedBox(width: 8),
                                             Expanded(
                                               child: Column(
                                                 crossAxisAlignment: CrossAxisAlignment.start,
+                                                mainAxisSize: MainAxisSize.min,
                                                 children: [
                                                   Text(
                                                     item.title,
@@ -748,23 +811,26 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
                                                     overflow: TextOverflow.ellipsis,
                                                     style: TextStyle(
                                                       color: t.text1,
-                                                      fontSize: 13,
+                                                      fontSize: 12.5,
                                                       fontWeight: FontWeight.w600,
                                                     ),
                                                   ),
-                                                  if (item.folder.isNotEmpty)
-                                                    Text(
-                                                      item.folder,
-                                                      maxLines: 1,
-                                                      overflow: TextOverflow.ellipsis,
-                                                      style: TextStyle(color: t.text3, fontSize: 11),
+                                                  Text(
+                                                    s.t(
+                                                      '${item.folder.isEmpty ? '根目录' : item.folder} · 出 ${item.outDegree} / 入 ${item.inDegree}',
+                                                      '${item.folder.isEmpty ? 'Root' : item.folder} · out ${item.outDegree} / in ${item.inDegree}',
                                                     ),
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                    style: TextStyle(color: t.text3, fontSize: 10.5),
+                                                  ),
                                                 ],
                                               ),
                                             ),
-                                            Text(
-                                              '→${item.outDegree} ←${item.inDegree}',
-                                              style: TextStyle(color: t.text3, fontSize: 11),
+                                            Icon(
+                                              item.isPdf ? LucideIcons.fileText : LucideIcons.orbit,
+                                              size: 14,
+                                              color: t.accent,
                                             ),
                                           ],
                                         ),
@@ -773,13 +839,9 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
                                   },
                                 ),
                               ),
-                            ],
-                          ],
-                        ),
                       ),
-                    ],
-                  ],
-                ),
+                    ),
+                ],
               ),
             ),
           ),

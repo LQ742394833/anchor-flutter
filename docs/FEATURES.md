@@ -200,6 +200,8 @@ flowchart TB
 
 > **v1.9.1**：设置不再是底部抽屉（`showAnchorSheet`），改为 `Navigator.push(MaterialPageRoute)` 全屏 `Scaffold` 页：AppBar 左方形圆角关闭 / 返回按钮（`AnchorSquareIconButton`）、标题居中、内容 `ListView` 关闭滚动条与 overscroll 光晕；主列表 → 二级页仍用页内 `_page` 切换；同步设置 / 回收站抽屉浮在本页之上。
 >
+> **v1.9.5**：关于页更新卡改显示本版本逐条变更（优先内置更新日志，回退解析 Release 正文并过滤下载链接/校验信息）；「本地待办提醒」「触感反馈」开关关闭/开启均有触感且切回不再卡顿（提醒重排转后台、启动预热提醒服务、触感支持单次覆盖）；存储空间「Anchor 已用」修复 0 B（`dataDir` 取 `canonicalPath` 后再遍历）；首次启动显示品牌过渡页且默认页签改为「待办」，底部滑块首帧不播放滑动动画；原生启动背景改暗色画布消白闪；知识星球顶栏改贴顶全宽玻璃条（徽章 + 标题/副标题 + 关闭，第二行常驻搜索框 + 5 按钮）。
+>
 > **v1.9.4**：存储空间页对齐 PWA（占用分布卡 Anchor/其他/剩余可用 + 缓存总数 + 全部清除 + 四类分区：文档/PDF/图片附件/离线资源）；设置页二级子页加 `PopScope`，系统返回键先回主列表；开关卡顿修复（`saveUiPrefs` 并行、`toggleReminders` 乐观切换、`AnchorApp` 订阅收窄到 4 字段、`HapticTap.setEnabled` 移入 `updateUiPrefs`）；界面语言改弹出选择面板；日程页去「排入新任务」改右下角 FAB；关于锚点页改「检测新版本」行（红点）+ 当前版本介绍、删历史版本；启动检测新版本跳关于页不自动下载（删 `UpdateProgressDialog`）。
 >
 > **v1.9.3**：启动检查到新版本改为居中弹框 `UpdateProgressDialog`（新版本号 / 当前版本 / 更新说明 + 立即更新原地进度条 + 失败重试），不再跳关于页；日程日历与复盘热力图两个嵌套 `GridView.builder` 补 `padding: EdgeInsets.zero, primary: false`，去掉因 `extendBodyBehindAppBar` 继承 `MediaQuery.padding.top` 导致的卡片顶部空白；复盘热力图改 7 列、默认最近 7 天（展开 28 天 = 4 行 × 7 列）；知识星球横竖屏切换改「实线竖屏矩形 + 虚线横屏矩形」自绘图标、横屏隐藏返回按钮、工具按钮同行 6px 间隙、回到中心改「圆环 + 四向内刻度」准星图标并按顶栏/底部控件遮挡修正 `computeFitAllCamera` 可见区域居中。

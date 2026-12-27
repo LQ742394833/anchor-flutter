@@ -98,6 +98,10 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
   Timer? _midnightTimer;
   Timer? _updateCheckTimer;
 
+  /// 底部滑块是否已进入「可动画」状态：首帧为 false（瞬时落位到当前页签），
+  /// 用户第一次切换页签后置 true，之后才播放滑动动画（v1.9.5）。
+  bool _tabIndicatorReady = false;
+
   /// 当前页签（壳层局部状态，v1.9.1 卡顿修复）。
   ///
   /// 为什么不放回 `uiPrefs`：`uiPrefs` 一旦变化，`AnchorApp` 会重建 MaterialApp 与主题、
@@ -111,6 +115,12 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
     WidgetsBinding.instance.addObserver(this);
     _scheduleMidnightRefresh();
     _scheduleSilentUpdateCheck();
+    // v1.9.5：首帧空闲时预热提醒服务（时区数据解析 + 通知插件初始化），
+    // 避免首次点击「本地待办提醒」开关时才在主 isolate 做初始化造成卡顿
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(workbenchProvider.notifier).warmUpServices();
+    });
   }
 
   @override
@@ -171,6 +181,14 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
     final notifier = ref.read(workbenchProvider.notifier);
     final s = AnchorStrings(state.uiPrefs.lang);
     final t = context.tokens;
+
+    // v1.9.5：初始化未完成时不挂载壳层，先展示品牌过渡页。
+    // 根因：壳层不等 initialized 就渲染，第一帧用默认页签建好底部指示器与 5 个页签，
+    // 等本地偏好读回后再把指示器滑到持久化页签，肉眼可见「从日程滑到知识库」。
+    if (!state.initialized) {
+      return _StartupTransition(skinId: state.uiPrefs.skinId, lang: state.uiPrefs.lang);
+    }
+
     // 首次构建取持久化偏好里的上次页签；之后由壳层 _activeTab 接管，不再经过 provider
     final activeTab = _activeTab ??= state.uiPrefs.activeTab;
 
@@ -358,25 +376,12 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
                     return Stack(
                       children: [
                         // 滑动指示器：对齐 PWA 的 420ms 弹性曲线滑块，而不是各页签各自高亮
-                        AnimatedPositioned(
-                          duration: const Duration(milliseconds: 320),
-                          curve: Curves.easeOutCubic,
+                        // v1.9.5：首帧落位瞬时（不播动画），避免首帧宽度未定时滑块从左侧滑出
+                        _TabIndicator(
                           left: tabWidth * activeTab.index,
-                          top: 0,
-                          bottom: 0,
                           width: tabWidth,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: t.accentSoft.withValues(alpha: isDark ? 0.32 : 0.22),
-                              borderRadius: BorderRadius.circular(22),
-                              border: Border.all(
-                                color: isDark
-                                    ? Colors.white.withValues(alpha: 0.16)
-                                    : t.accent.withValues(alpha: 0.28),
-                                width: 0.8,
-                              ),
-                            ),
-                          ),
+                          isDark: isDark,
+                          animate: _tabIndicatorReady,
                         ),
                         Row(
                           children: tabMetas.map((m) {
@@ -386,7 +391,10 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
                                 pressedScale: 0.90,
                                 onTap: () {
                                   if (_activeTab == m.tab) return;
-                                  setState(() => _activeTab = m.tab);
+                                  setState(() {
+                                    _tabIndicatorReady = true;
+                                    _activeTab = m.tab;
+                                  });
                                   // 只落盘页签名，不写 uiPrefs，避免整树重建
                                   unawaited(notifier.saveActiveTab(m.tab));
                                 },
@@ -423,6 +431,146 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
             ),
           ),
 
+        ],
+      ),
+    );
+  }
+}
+
+/// 底部 5 页签滑动指示器（v1.9.5 抽出）。
+///
+/// [animate] 为 false 时用瞬时 `Positioned` 落位，首帧不播放从 0 滑到当前页签的动画；
+/// 为 true 时用 `AnimatedPositioned`（320ms easeOutCubic，对齐 PWA 的弹性滑块）。
+class _TabIndicator extends StatelessWidget {
+  const _TabIndicator({
+    required this.left,
+    required this.width,
+    required this.isDark,
+    required this.animate,
+  });
+
+  final double left;
+  final double width;
+  final bool isDark;
+  final bool animate;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final decoration = BoxDecoration(
+      color: t.accentSoft.withValues(alpha: isDark ? 0.32 : 0.22),
+      borderRadius: BorderRadius.circular(22),
+      border: Border.all(
+        color: isDark ? Colors.white.withValues(alpha: 0.16) : t.accent.withValues(alpha: 0.28),
+        width: 0.8,
+      ),
+    );
+    if (!animate) {
+      return Positioned(
+        left: left,
+        top: 0,
+        bottom: 0,
+        width: width,
+        child: DecoratedBox(decoration: decoration),
+      );
+    }
+    return AnimatedPositioned(
+      duration: const Duration(milliseconds: 320),
+      curve: Curves.easeOutCubic,
+      left: left,
+      top: 0,
+      bottom: 0,
+      width: width,
+      child: DecoratedBox(decoration: decoration),
+    );
+  }
+}
+
+/// 首次启动过渡页（v1.9.5）：在 `WorkbenchNotifier.init()` 读本地数据期间展示，
+/// 品牌图标 + 应用名 + 淡入 + loading 指示器，取代原先的「先挂壳层再跳页签」的闪烁。
+class _StartupTransition extends StatefulWidget {
+  const _StartupTransition({required this.skinId, required this.lang});
+
+  final String skinId;
+  final String lang;
+
+  @override
+  State<_StartupTransition> createState() => _StartupTransitionState();
+}
+
+class _StartupTransitionState extends State<_StartupTransition>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 420),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final s = AnchorStrings(widget.lang);
+    return Scaffold(
+      backgroundColor: t.canvas,
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: AnchorContourBackground(skinId: widget.skinId),
+          ),
+          Center(
+            child: FadeTransition(
+              opacity: CurvedAnimation(parent: _controller, curve: Curves.easeOut),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: const [
+                        BoxShadow(color: Color(0x40000000), blurRadius: 26, offset: Offset(0, 10)),
+                      ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(20),
+                      child: Image.asset(
+                        'assets/app_icon.png',
+                        width: 76,
+                        height: 76,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Anchor ${s.appName}',
+                    style: TextStyle(color: t.text1, fontSize: 18, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    s.t('正在载入本地数据…', 'Loading local data…'),
+                    style: TextStyle(color: t.text3, fontSize: 12.5),
+                  ),
+                  const SizedBox(height: 18),
+                  SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2.2, color: t.accent),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
