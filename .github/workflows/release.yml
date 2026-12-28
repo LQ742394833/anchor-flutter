@@ -95,18 +95,34 @@ jobs:
           (cd release-dist && sha256sum "${APK_NAME}" > "${APK_NAME}.sha256")
           ls -lh release-dist
 
+      # Release 正文 = 本版本逐条变更（由 lib/domain/changelog.dart 生成）。
+      # 端上「检测到新版本」更新卡 / 启动升级弹框直接展示正文，不能写下载链接；
+      # 旧版本（v1.9.3 / v1.9.4）客户端没有过滤逻辑，必须从服务端正文根治。
+      - name: Generate Release notes from in-app changelog
+        id: notes
+        run: |
+          VER="${{ steps.meta.outputs.version }}"
+          if dart run tools/release_notes.dart "v${VER}" > release-notes.md 2>/dev/null && [ -s release-notes.md ]; then
+            echo "使用内置 changelog 生成 Release 正文（v${VER}）"
+          else
+            printf '%s\n' '- 本版本问题修复与体验优化，详情见「关于锚点」更新日志' > release-notes.md
+            echo "::warning::未找到 v${VER} 的内置 changelog，使用兜底正文"
+          fi
+          wc -c release-notes.md
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: "Anchor Flutter ${{ steps.meta.outputs.tag }}"
-          generate_release_notes: true
+          body_path: release-notes.md
+          generate_release_notes: false
           files: release-dist/*
 
-      # Gitee 镜像：元数据 + 正文双链接（gh-proxy 国内镜像 / GitHub 直连）始终同步；
+      # Gitee 镜像：正文与 GitHub Release 一致（版本变更列表），同步 PATCH / 新建；
       # APK 附件走 attach_files 尽力上传（跨境 22MB 可能超时/失败），用 continue-on-error
       # 包住，失败只告警不阻断发版。历史背景：v1.0.3 那次强传跑满 26 分钟后失败。
-      - name: Mirror Release to Gitee (metadata + mirror links, best-effort APK attach)
+      - name: Mirror Release to Gitee (metadata + changelog body, best-effort APK attach)
         continue-on-error: true
         env:
           GITEE_REPO: ${{ secrets.GITEE_RELEASE_REPO }}
@@ -121,11 +137,14 @@ jobs:
           fi
 
           APK_NAME="anchor-flutter-v${VER}-arm64-v8a.apk"
-          GH_URL="https://github.com/${GITHUB_REPO}/releases/download/${TAG}/${APK_NAME}"
-          MIRROR_URL="https://gh-proxy.com/${GH_URL}"
-          BODY=$(printf 'Anchor Flutter %s\n\nAPK（国内镜像）：%s\nAPK（GitHub 直连）：%s\nSHA-256：见附件 %s.sha256' \
-            "${TAG}" "${MIRROR_URL}" "${GH_URL}" "${APK_NAME}")
           API="https://gitee.com/api/v5/repos/${GITEE_REPO}"
+          # 正文与 GitHub Release 一致：只放版本变更，不放 APK 链接 / SHA-256
+          # （Gitee 端 v1.9.3 / v1.9.4 客户端同样直接展示 releaseNotes）。
+          if [ -s release-notes.md ]; then
+            BODY=$(cat release-notes.md)
+          else
+            BODY="- 本版本问题修复与体验优化，详情见「关于锚点」更新日志"
+          fi
 
           # 1) 先按 tag 查已有 Release：已存在就 PATCH 刷新正文，不存在才 POST 新建。
           #    这样 workflow_dispatch 重跑同一 tag 不会因「release 已存在」报错。

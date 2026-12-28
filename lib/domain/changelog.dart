@@ -335,7 +335,21 @@ List<ChangelogItem> updateHighlights(String version, String releaseNotes) {
     text = text.replaceFirst(RegExp(r'^\d+[.、)]\s*'), '');
     text = text.trim();
     if (text.isEmpty) continue;
-    out.add(ChangelogItem(type: '', text: text));
+    // v1.9.5 起 Release 正文由 tools/release_notes.dart 生成，条目形如
+    // `- 【修复】…` / `- 【新增】…` / `- 【优化】…`：解析回类别标签，未来新版本
+    // 即使客户端尚未内置 changelog 条目，也能和内置条目一样显示标签。
+    var type = '';
+    final m = RegExp(r'^【(新增|修复|优化)】\s*').firstMatch(text);
+    if (m != null) {
+      type = switch (m.group(1)) {
+        '新增' => 'feat',
+        '修复' => 'fix',
+        _ => 'opt',
+      };
+      text = text.substring(m.end).trim();
+      if (text.isEmpty) continue;
+    }
+    out.add(ChangelogItem(type: type, text: text));
     if (out.length >= 12) break;
   }
   return out;

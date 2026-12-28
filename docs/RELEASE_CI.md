@@ -45,15 +45,15 @@ D:\Java\jdk-21\bin\keytool.exe -genkey -v `
 
 **两步都做、但失败不阻断发版**（`continue-on-error: true`）：
 
-1. **元数据 + 永久链接**：按 tag 查/建 Gitee Release，正文始终写入两条下载地址 ——
+1. **元数据 + 版本变更正文**：按 tag 查/建 Gitee Release，正文与 GitHub Release 同源，由
+   `dart run tools/release_notes.dart v<ver>` 从 `lib/domain/changelog.dart` 生成（`- 【修复】…` / `- 【新增】…` / `- 【优化】…`，≤380 字）；GitHub Release 直接 `body_path: release-notes.md` 并关闭 `generate_release_notes`。
 
    ```text
-   APK（国内镜像）：https://gh-proxy.com/https://github.com/<repo>/releases/download/<tag>/anchor-flutter-v<ver>-arm64-v8a.apk
-   APK（GitHub 直连）：https://github.com/<repo>/releases/download/<tag>/anchor-flutter-v<ver>-arm64-v8a.apk
-   SHA-256：见附件 anchor-flutter-v<ver>-arm64-v8a.apk.sha256
+   - 【修复】关于页更新卡改为显示本版本的逐条变更内容，不再展示 APK 下载链接与校验信息
+   - 【新增】首次启动新增品牌过渡页（图标 + 应用名 + 加载提示），并默认进入「待办」页签…
    ```
 
-   即使 v1.0.3 那种「Gitee 网页上没有 APK 附件」的情况，用户点正文里的镜像链接也能直接下到安装包。
+   > 为什么不再把下载链接写进正文（v1.9.5 起）：Android 端「检测到新版本」的更新卡与 v1.9.3 的启动升级弹框会**直接展示 Release 正文**，而 v1.9.3 / v1.9.4 客户端没有过滤逻辑，正文写链接时用户看到的就是 APK 地址而不是版本变更内容。下载走 Release 附件（`anchor-flutter-v<ver>-arm64-v8a.apk` + `.sha256`）。
    - 已有 Release 走 `PATCH /releases/{id}`，**整体更新**：必须同时带 `tag_name`、`name`、`target_commitish`，只发 `name/body` 会被 Gitee 返回 400；
    - 正文含中文与换行，统一用 `jq -n --arg ...` 生成 JSON 文件再 `curl --data-binary @file`，避免 shell 转义出错。
 2. **附件尽量传**：`attach_files` 先传 64 字节的 `apk.sha256`（几乎必成功），再传约 22 MB 的 `apk`（单文件超时 7 分钟 `--max-time 420`）。
