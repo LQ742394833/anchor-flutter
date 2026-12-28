@@ -1,8 +1,11 @@
 import 'dart:ui';
 
+import 'package:anchor_mobile/l10n/strings.dart';
 import 'package:anchor_mobile/store/workbench_state.dart';
+import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
 import 'package:anchor_mobile/theme/anchor_tokens.g.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 Color projectColorToFlutter(String colorKey) => switch (colorKey) {
@@ -23,6 +26,238 @@ Color prioColor(int prio, AnchorTokens t) => switch (prio) {
       3 => t.statusSky,
       _ => t.statusGray,
     };
+
+/// 全屏页面转场路由（对齐 PWA 全屏页面栈 `FullScreenPage`）。
+///
+/// 职责：
+/// - 新页自右侧滑入（自带左侧投影），旧页同时向左做 22% 视差位移；关闭时反向播放；
+/// - 时长与曲线对齐 PWA：进入 340ms、退出 300ms，`Cubic(0.32, 0.76, 0, 1)`；
+/// - 系统返回键 / 手势返回走同一条反向动画；
+/// - 系统开启「减弱动效」时退化为瞬时切换。
+///
+/// 适用场景：所有内容型二级页面（待办/随手记详情、同步设置、回收站、全局搜索、
+/// 移动到、设置、文档阅读、知识星球等），替代原先的底部抽屉与内容型弹窗。
+class AnchorPageRoute<T> extends PageRoute<T> {
+  AnchorPageRoute({required this.builder, super.settings});
+
+  final WidgetBuilder builder;
+
+  /// 与 PWA `.ap-page-panel` 一致的缓动曲线
+  static const Curve _curve = Cubic(0.32, 0.76, 0, 1);
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 340);
+
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 300);
+
+  @override
+  Color? get barrierColor => null;
+
+  @override
+  bool get barrierDismissible => false;
+
+  @override
+  String? get barrierLabel => null;
+
+  @override
+  bool get maintainState => true;
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) =>
+      builder(context);
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    // 减动效：直接返回内容，避免测试与无障碍模式下的长动画
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      return child;
+    }
+    // 用 chain(CurveTween) 而不是 CurvedAnimation：后者会注册监听，buildTransitions
+    // 每次重建都会叠加 listener
+    final slideIn = Tween<Offset>(begin: const Offset(1, 0), end: Offset.zero)
+        .chain(CurveTween(curve: _curve))
+        .animate(animation);
+    final parallax = Tween<Offset>(begin: Offset.zero, end: const Offset(-0.22, 0))
+        .chain(CurveTween(curve: _curve))
+        .animate(secondaryAnimation);
+    return SlideTransition(
+      // 旧页视差：被上层新页压住时向左让位
+      position: parallax,
+      child: SlideTransition(
+        position: slideIn,
+        child: DecoratedBox(
+          decoration: const BoxDecoration(
+            boxShadow: [
+              BoxShadow(color: Color(0x33000000), blurRadius: 28, offset: Offset(-10, 0)),
+            ],
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+/// 以全屏页面方式打开一个二级页面（统一使用 [AnchorPageRoute] 转场）。
+///
+/// 与 [showAnchorSheet] 的分工：内容型页面一律走本方法；底部轻量面板
+/// （快捷操作 / 新建选择 / 快捷改期）仍用 [showAnchorSheet]。
+Future<T?> showAnchorPage<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+}) {
+  return Navigator.of(context).push<T>(AnchorPageRoute<T>(builder: builder));
+}
+
+/// 单行/多行文本输入全屏页（对齐 PWA「输入名称」全屏页）。
+///
+/// 职责：替代原先的 `AlertDialog` 内容型弹窗——顶部关闭按钮 + 标题 + 右侧确认按钮，
+/// 下方是自动聚焦的输入框；点确认返回输入内容，点关闭/返回键返回 `null`。
+///
+/// 适用场景：新建文档 / 新建目录 / 重命名文档等「输入名称」流程。
+Future<String?> showAnchorInputPage({
+  required BuildContext context,
+  required AnchorStrings strings,
+  required String title,
+  String initialText = '',
+  String? hintText,
+  String confirmLabel = '',
+}) {
+  return showAnchorPage<String>(
+    context: context,
+    builder: (_) => AnchorInputPage(
+      strings: strings,
+      title: title,
+      initialText: initialText,
+      hintText: hintText,
+      confirmLabel: confirmLabel,
+    ),
+  );
+}
+
+/// [showAnchorInputPage] 的页面本体；独立成类便于测试直接挂载。
+class AnchorInputPage extends StatefulWidget {
+  const AnchorInputPage({
+    super.key,
+    required this.strings,
+    required this.title,
+    this.initialText = '',
+    this.hintText,
+    this.confirmLabel = '',
+  });
+
+  final AnchorStrings strings;
+  final String title;
+  final String initialText;
+  final String? hintText;
+  final String confirmLabel;
+
+  @override
+  State<AnchorInputPage> createState() => _AnchorInputPageState();
+}
+
+class _AnchorInputPageState extends State<AnchorInputPage> {
+  late final TextEditingController _ctrl =
+      TextEditingController(text: widget.initialText);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final value = _ctrl.text.trim();
+    if (value.isEmpty) return;
+    Navigator.of(context).pop(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final s = widget.strings;
+    final label = widget.confirmLabel.isEmpty ? s.confirm : widget.confirmLabel;
+    return AnchorPageScaffold(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+            child: Row(
+              children: [
+                AnchorSquareIconButton(
+                  icon: LucideIcons.x,
+                  tooltip: s.close,
+                  onTap: () => Navigator.of(context).pop(),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    widget.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: t.text1, fontSize: 17, fontWeight: FontWeight.w700),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: t.accent,
+                    foregroundColor: t.accentInk,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  onPressed: _submit,
+                  child: Text(label),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+            child: TextField(
+              controller: _ctrl,
+              autofocus: true,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _submit(),
+              decoration: InputDecoration(hintText: widget.hintText),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 全屏二级页面外壳：统一画布底色 + 安全区。
+///
+/// 为什么需要：原先的内容型组件（待办/随手记/同步/回收站/搜索/移动到）是为底部抽屉
+/// 写的，只返回内容区、不带 Scaffold；改成 [AnchorPageRoute] 全屏页后必须由外壳
+/// 提供底色与安全区，否则页面会透出上一层的画面或内容顶到状态栏。
+class AnchorPageScaffold extends StatelessWidget {
+  const AnchorPageScaffold({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Scaffold(
+      backgroundColor: t.canvas,
+      resizeToAvoidBottomInset: true,
+      body: SafeArea(child: child),
+    );
+  }
+}
 
 Future<T?> showAnchorSheet<T>({
   required BuildContext context,

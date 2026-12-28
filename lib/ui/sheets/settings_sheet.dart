@@ -20,7 +20,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// 设置子页：v1.9.0 起「更新日志」并入「关于锚点」页，不再作为独立子页。
-enum _SettingsPage { main, theme, font, storage, about }
+enum _SettingsPage { main, theme, font, language, storage, about }
 
 /// 设置页（v1.9.1 起改为全屏页）：
 ///
@@ -152,6 +152,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
       _SettingsPage.main => s.settings,
       _SettingsPage.theme => s.t('主题设置', 'Theme Settings'),
       _SettingsPage.font => s.t('字体设置', 'Font Settings'),
+      _SettingsPage.language => s.setLanguage,
       _SettingsPage.storage => s.t('存储空间', 'Storage'),
       _SettingsPage.about => s.setAbout,
     };
@@ -211,6 +212,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
             _SettingsPage.main => _buildMainList(context, state, notifier, s),
             _SettingsPage.theme => _buildThemePage(context, state, notifier, s),
             _SettingsPage.font => _buildFontPage(context, state, notifier, s),
+            _SettingsPage.language => _buildLanguagePage(context, notifier, s),
             _SettingsPage.storage => _buildStoragePage(context, notifier, s),
             _SettingsPage.about => _buildAboutPage(context, s),
           },
@@ -271,9 +273,9 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           icon: LucideIcons.languages,
           tint: const Color(0xFF57C08A),
           title: s.setLanguage,
-          value: prefs.lang == 'en' ? 'English' : '简体中文',
-          // v1.9.4：点击先弹出语言选择面板，由用户确认后再切换，不再直接来回切换
-          onTap: () => _pickLanguage(context, notifier, s),
+          value: prefs.lang == 'en' ? 'English' : s.t('简体中文', 'Chinese (Simplified)'),
+          // v1.9.6：语言选择由底部弹层改为设置页内的全屏二级页（与其他子页一致）
+          onTap: () => setState(() => _page = _SettingsPage.language),
         ),
       ]),
       const SizedBox(height: 18),
@@ -315,8 +317,8 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           title: '${syncProviderLabel(syncCfg.provider)} ${s.t('同步设置', 'Sync')}',
           value: syncCfg.isConfigured ? '${syncCfg.repo} · ${syncCfg.branch}' : s.t('尚未配置', 'Not set'),
           onTap: () {
-            // 全屏设置页上直接浮出同步抽屉，关闭后回到设置页（不再 pop 设置页）
-            showAnchorSheet<void>(
+            // v1.9.6：内容型页面改全屏页推入，返回后仍停留在设置页
+            showAnchorPage<void>(
               context: context,
               builder: (_) => const SyncSheet(),
             );
@@ -345,8 +347,8 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           title: s.t('回收站', 'Trash'),
           value: trashCount > 0 ? s.t('$trashCount 条', '$trashCount items') : s.t('空', 'Empty'),
           onTap: () {
-            // 同理：回收站抽屉浮在当前设置页之上，关闭后仍停留在设置页
-            showAnchorSheet<void>(
+            // v1.9.6：回收站同样改为全屏页推入，返回后仍停留在设置页
+            showAnchorPage<void>(
               context: context,
               builder: (_) => const TrashSheet(),
             );
@@ -610,6 +612,13 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
   ) {
     final prefs = state.uiPrefs;
     final t = context.tokens;
+    // 字体页字号档位（随界面语言切换）
+    final fontScaleOptions = <(String, String)>[
+      ('sm', s.t('小', 'Small')),
+      ('md', s.t('标准', 'Medium')),
+      ('lg', s.t('大', 'Large')),
+      ('xl', s.t('特大', 'XL')),
+    ];
 
     return [
       _GroupCard(children: [
@@ -621,7 +630,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
               Text(s.setFontScale, style: TextStyle(color: t.text1, fontSize: 13.5, fontWeight: FontWeight.w600)),
               const SizedBox(height: 10),
               Row(
-                children: [('sm', '小'), ('md', '标准'), ('lg', '大'), ('xl', '特大')].map((f) {
+                children: fontScaleOptions.map((f) {
                   final sel = prefs.fontScale == f.$1;
                   return Expanded(
                     child: Padding(
@@ -681,95 +690,86 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
     ];
   }
 
-  /// 界面语言选择面板（v1.9.4）：点击「界面语言」行弹出，选中后立即切换并关闭
-  Future<void> _pickLanguage(
+  /// 界面语言选择（v1.9.6 改为设置页二级页，替代原底部弹层）。
+  ///
+  /// 交互：点选语言即刻写入偏好并提示，随后自动返回设置主列表；
+  /// 与旧版「选完再确认」不同，这里点选即生效（全屏页无需额外的确认动作）。
+  List<Widget> _buildLanguagePage(
     BuildContext context,
     WorkbenchNotifier notifier,
     AnchorStrings s,
-  ) async {
-    final cur = ref.read(workbenchProvider).uiPrefs.lang;
-    final picked = await showAnchorSheet<String>(
-      context: context,
-      builder: (ctx) {
-        final t = ctx.tokens;
-        final options = <({String code, String label, String hint})>[
-          (code: 'zh', label: '简体中文', hint: s.t('默认语言', 'Default')),
-          (code: 'en', label: 'English', hint: 'English interface'),
-        ];
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 4, 18, 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+  ) {
+    final t = context.tokens;
+    final cur = ref.watch(workbenchProvider.select((st) => st.uiPrefs.lang));
+    final options = <({String code, String label, String hint})>[
+      (code: 'zh', label: s.t('简体中文', 'Chinese (Simplified)'), hint: s.t('默认语言', 'Default')),
+      (code: 'en', label: 'English', hint: 'English interface'),
+    ];
+
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+        child: Text(
+          s.t('选择界面显示语言', 'Choose interface language'),
+          style: TextStyle(color: t.text3, fontSize: 12.5),
+        ),
+      ),
+      _GroupCard(children: [
+        for (var i = 0; i < options.length; i++) ...[
+          if (i > 0) Divider(height: 1, color: t.hairlineSoft),
+          PressableScale(
+            onTap: () => _applyLanguage(options[i].code, notifier),
+            pressedScale: 0.98,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              color: cur == options[i].code ? t.accentSoft : Colors.transparent,
+              child: Row(
                 children: [
-                  Text(
-                    s.setLanguage,
-                    style: TextStyle(color: t.text1, fontSize: 16, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    s.t('选择界面显示语言', 'Choose interface language'),
-                    style: TextStyle(color: t.text3, fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
-            for (final opt in options)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                child: PressableScale(
-                  onTap: () => Navigator.of(ctx).pop(opt.code),
-                  pressedScale: 0.98,
-                  haptics: false,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-                    decoration: BoxDecoration(
-                      color: cur == opt.code ? t.accentSoft : t.bgSubtle,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: cur == opt.code ? t.accent : t.hairlineSoft,
-                        width: cur == opt.code ? 1.2 : 0.6,
-                      ),
-                    ),
-                    child: Row(
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                opt.label,
-                                style: TextStyle(
-                                  color: cur == opt.code ? t.accent : t.text1,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                opt.hint,
-                                style: TextStyle(color: t.text3, fontSize: 11.5),
-                              ),
-                            ],
+                        Text(
+                          options[i].label,
+                          style: TextStyle(
+                            color: cur == options[i].code ? t.accent : t.text1,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
-                        if (cur == opt.code) Icon(LucideIcons.check, size: 17, color: t.accent),
+                        const SizedBox(height: 2),
+                        Text(
+                          options[i].hint,
+                          style: TextStyle(color: t.text3, fontSize: 11.5),
+                        ),
                       ],
                     ),
                   ),
-                ),
+                  if (cur == options[i].code) Icon(LucideIcons.check, size: 17, color: t.accent),
+                ],
               ),
-            SizedBox(height: MediaQuery.of(ctx).padding.bottom + 8),
-          ],
-        );
-      },
-    );
-    if (picked == null || picked == cur) return;
+            ),
+          ),
+        ],
+      ]),
+    ];
+  }
+
+  /// 应用所选界面语言：写偏好 → 按目标语言给提示 → 回到设置主列表。
+  Future<void> _applyLanguage(String picked, WorkbenchNotifier notifier) async {
+    final cur = ref.read(workbenchProvider).uiPrefs.lang;
+    if (picked == cur) {
+      setState(() => _page = _SettingsPage.main);
+      return;
+    }
     await notifier.updateUiPrefs((p) => p.copyWith(lang: picked));
-    notifier.showToast(picked == 'en' ? 'Switched to English' : '已切换为简体中文');
+    // 提示文案按**目标语言**给出：选英文提示英文，选中文提示中文
+    notifier.showToast(
+      picked == 'en'
+          ? AnchorStrings('en').t('已切换为英文', 'Switched to English')
+          : AnchorStrings('zh').t('已切换为简体中文', 'Switched to Chinese'),
+    );
+    if (mounted) setState(() => _page = _SettingsPage.main);
   }
 
   /// 存储空间页（v1.9.4 对齐 PWA）：
@@ -957,6 +957,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           ),
         ),
         _StorageRow(
+          strings: s,
           icon: LucideIcons.fileText,
           title: s.t('知识库文档缓存', 'Doc Cache'),
           desc: dirtyDocs > 0
@@ -981,6 +982,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           },
         ),
         _StorageRow(
+          strings: s,
           icon: LucideIcons.image,
           title: s.t('PDF 文档缓存', 'PDF Cache'),
           desc: s.t(
@@ -1000,6 +1002,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           },
         ),
         _StorageRow(
+          strings: s,
           icon: LucideIcons.image,
           title: s.t('图片附件缓存', 'Image & Attachment Cache'),
           desc: s.t(
@@ -1019,6 +1022,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           },
         ),
         _StorageRow(
+          strings: s,
           icon: LucideIcons.trash2,
           title: s.t('离线资源缓存', 'Runtime Cache'),
           desc: s.t(
@@ -1135,6 +1139,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
   /// - 当前版本卡：版本号 + 本版本介绍（标题 + 逐条变更），不再展示历史版本。
   List<Widget> _buildAboutPage(BuildContext context, AnchorStrings s) {
     final t = context.tokens;
+    final lang = ref.watch(workbenchProvider.select((st) => st.uiPrefs.lang));
     final current = getCurrentChangelog(kAppVersion);
     final hasNew = _latestUpdate?.available ?? false;
 
@@ -1243,7 +1248,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  current.title,
+                  current.titleFor(lang),
                   style: TextStyle(color: t.text1, fontSize: 13, fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 8),
@@ -1264,7 +1269,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                               borderRadius: BorderRadius.circular(5),
                             ),
                             child: Text(
-                              kChangelogTypeLabel[it.type] ?? it.type,
+                              changelogTypeLabel(it.type, lang),
                               style: TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.w600,
@@ -1279,7 +1284,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                           const SizedBox(width: 7),
                           Expanded(
                             child: Text(
-                              it.text,
+                              it.textFor(lang),
                               style: TextStyle(color: t.text2, fontSize: 12, height: 1.5),
                             ),
                           ),
@@ -1369,7 +1374,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                             borderRadius: BorderRadius.circular(5),
                           ),
                           child: Text(
-                            kChangelogTypeLabel[it.type] ?? it.type,
+                            changelogTypeLabel(it.type, s.lang),
                             style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.w600,
@@ -1385,7 +1390,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                       ],
                       Expanded(
                         child: Text(
-                          it.text,
+                          it.textFor(s.lang),
                           style: TextStyle(color: t.text2, fontSize: 12, height: 1.5),
                         ),
                       ),
@@ -1715,6 +1720,7 @@ class _StorageRow extends StatelessWidget {
     required this.title,
     required this.desc,
     required this.size,
+    required this.strings,
     this.disabled = false,
     required this.onClear,
   });
@@ -1723,6 +1729,9 @@ class _StorageRow extends StatelessWidget {
   final String title;
   final String desc;
   final String size;
+
+  /// 双语字典：清空按钮文案随界面语言切换
+  final AnchorStrings strings;
 
   /// 无缓存可清 / 批量清理进行中时禁用「清除」按钮
   final bool disabled;
@@ -1770,7 +1779,7 @@ class _StorageRow extends StatelessWidget {
               shape: const StadiumBorder(),
             ),
             onPressed: disabled ? null : onClear,
-            child: const Text('清除', style: TextStyle(fontSize: 12)),
+            child: Text(strings.t('清除', 'Clear'), style: const TextStyle(fontSize: 12)),
           ),
         ],
       ),

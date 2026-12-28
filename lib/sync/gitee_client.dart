@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:anchor_mobile/l10n/app_lang.dart';
 import 'package:anchor_mobile/sync/remote_client.dart';
 import 'package:anchor_mobile/sync/repo_path.dart';
 import 'package:dio/dio.dart';
@@ -50,7 +51,10 @@ class GiteeClient implements RemoteClient {
       }
       throw SyncError(
         code: 'network',
-        message: '网络请求失败：${e.message ?? e.type.name} [${redactTokenInUrl(e.requestOptions.uri.toString())}]',
+        message: AppLang.strings.t(
+          '网络请求失败：${e.message ?? e.type.name} [${redactTokenInUrl(e.requestOptions.uri.toString())}]',
+          'Network request failed: ${e.message ?? e.type.name} [${redactTokenInUrl(e.requestOptions.uri.toString())}]',
+        ),
       );
     }
   }
@@ -58,7 +62,12 @@ class GiteeClient implements RemoteClient {
   @override
   Future<({String name, String sha})> getBranch(String branch) async {
     final data = await _req('GET', 'repos/$owner/$repo/branches/${Uri.encodeComponent(branch)}');
-    if (data is! Map) throw const SyncError(code: 'unknown', message: 'Gitee 返回分支格式异常');
+    if (data is! Map) {
+      throw SyncError(
+        code: 'unknown',
+        message: AppLang.strings.t('Gitee 返回分支格式异常', 'Unexpected Gitee branch response'),
+      );
+    }
     final sha = (data['commit'] is Map ? data['commit']['sha'] : null)?.toString() ?? '';
     return (name: data['name']?.toString() ?? branch, sha: sha);
   }
@@ -95,7 +104,12 @@ class GiteeClient implements RemoteClient {
   Future<({String text, String? sha})> getFileContent(String path, String branch) async {
     final enc = encodeRepoFilePath(path);
     final data = await _req('GET', 'repos/$owner/$repo/contents/$enc', query: {'ref': branch});
-    if (data is! Map) throw const SyncError(code: 'not_found', message: '文件不存在');
+    if (data is! Map) {
+      throw SyncError(
+        code: 'not_found',
+        message: AppLang.strings.t('文件不存在', 'File not found'),
+      );
+    }
     final content = data['content'] is String ? decodeBase64Utf8(data['content'] as String) : '';
     return (text: content, sha: data['sha']?.toString());
   }

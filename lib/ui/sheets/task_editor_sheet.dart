@@ -195,7 +195,9 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
             ? s.editTask
             : s.taskDetail;
 
-    return SingleChildScrollView(
+    // 全屏页（v1.9.6）：由 AnchorPageScaffold 提供画布底色与安全区
+    return AnchorPageScaffold(
+      child: SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(20, 4, 20, 22 + bottomInset),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -424,6 +426,7 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
           ],
         ],
       ),
+      ),
     );
   }
 }
@@ -546,7 +549,7 @@ class _TaskPreview extends ConsumerWidget {
                         ),
                       ),
                     if (note.isNotEmpty || heading.isEmpty)
-                      AnchorMarkdownPreview(source: note, baseFontSize: 15.5),
+                      AnchorMarkdownPreview(source: note, baseFontSize: 15.5, strings: s),
                   ],
                 ),
         ),

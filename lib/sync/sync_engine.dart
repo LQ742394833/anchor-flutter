@@ -4,6 +4,7 @@ import 'package:anchor_mobile/domain/doc_sync.dart';
 import 'package:anchor_mobile/domain/docs.dart';
 import 'package:anchor_mobile/domain/merge.dart';
 import 'package:anchor_mobile/domain/types.dart';
+import 'package:anchor_mobile/l10n/app_lang.dart';
 import 'package:anchor_mobile/sync/gitee_client.dart';
 import 'package:anchor_mobile/sync/github_client.dart';
 import 'package:anchor_mobile/sync/gitlab_client.dart';
@@ -137,7 +138,10 @@ RemoteClient createRemoteClient(SyncConfig config) {
   if (!config.isConfigured) {
     throw SyncError(
       code: 'config',
-      message: '请先填写 ${syncProviderLabel(config.provider)} 仓库路径与私人令牌',
+      message: AppLang.strings.t(
+        '请先填写 ${syncProviderLabel(config.provider)} 仓库路径与私人令牌',
+        'Enter the ${syncProviderLabel(config.provider)} repository path and access token first',
+      ),
     );
   }
   final parsed = parseRepoPath(config.repo, provider: config.provider);
@@ -225,7 +229,11 @@ Future<SyncRunResult> runSync({
       rethrow;
     }
   }
-  throw const SyncError(code: 'conflict', status: 409, message: '同步冲突重试次数已达上限');
+  throw SyncError(
+    code: 'conflict',
+    status: 409,
+    message: AppLang.strings.t('同步冲突重试次数已达上限', 'Sync conflict retries exhausted'),
+  );
 }
 
 Future<SyncRunResult> _attemptSync({

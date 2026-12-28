@@ -584,7 +584,7 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
                     ...p.doneTasks.take(10).map((task) {
                       final pc = prioColor(task.prio, t);
                       return InkWell(
-                        onTap: () => showAnchorSheet<void>(
+                        onTap: () => showAnchorPage<void>(
                           context: context,
                           builder: (_) => TaskEditorSheet(initialTask: task),
                         ),

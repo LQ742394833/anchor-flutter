@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:anchor_mobile/l10n/app_lang.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
@@ -258,7 +259,7 @@ class AppUpdater {
       }
       rethrow;
     }
-    throw Exception('无法解析发版清单响应');
+    throw Exception(AppLang.strings.t('无法解析发版清单响应', 'Unable to parse release manifest response'));
   }
 
   /// 探测单个候选地址是否真的能取到 APK 本体。
@@ -288,10 +289,16 @@ class AppUpdater {
     void Function(double progress)? onProgress,
   }) async {
     if (!Platform.isAndroid) {
-      throw UnsupportedError('仅 Android 支持应用内自动安装 APK');
+      throw UnsupportedError(AppLang.strings.t(
+        '仅 Android 支持应用内自动安装 APK',
+        'In-app APK install is only supported on Android',
+      ));
     }
     if (downloadUrl.trim().isEmpty) {
-      throw ArgumentError('该版本未包含可下载的 APK 资产');
+      throw ArgumentError(AppLang.strings.t(
+        '该版本未包含可下载的 APK 资产',
+        'This release has no downloadable APK asset',
+      ));
     }
 
     final cacheDir = await getTemporaryDirectory();
@@ -338,7 +345,10 @@ class AppUpdater {
           lastError = null;
           break;
         }
-        lastError = Exception('下载文件不是有效 APK（可能命中镜像错误页）');
+        lastError = Exception(AppLang.strings.t(
+          '下载文件不是有效 APK（可能命中镜像错误页）',
+          'Downloaded file is not a valid APK (likely a mirror error page)',
+        ));
       } catch (e) {
         lastError = e;
       }
@@ -347,7 +357,10 @@ class AppUpdater {
 
     if (lastError != null) {
       if (await apkFile.exists()) await apkFile.delete();
-      throw Exception('全部下载候选均失败：\n${errors.join('\n')}');
+      throw Exception(AppLang.strings.t(
+        '全部下载候选均失败：\n${errors.join('\n')}',
+        'All download candidates failed://n${errors.join('\n')}',
+      ));
     }
 
     await _channel.invokeMethod<bool>('installApk', <String, dynamic>{

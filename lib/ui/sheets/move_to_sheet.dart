@@ -2,6 +2,7 @@ import 'package:anchor_mobile/domain/docs.dart';
 import 'package:anchor_mobile/l10n/strings.dart';
 import 'package:anchor_mobile/store/workbench_notifier.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
+import 'package:anchor_mobile/ui/widgets/common_ui.dart';
 import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -38,8 +39,8 @@ class _MoveToSheetState extends ConsumerState<MoveToSheet> {
         .toList()
       ..sort();
 
-    return SizedBox(
-      height: MediaQuery.of(context).size.height * 0.65,
+    // 全屏页（v1.9.6）：去掉原先写死的 65% 高度，改为占满整页
+    return AnchorPageScaffold(
       child: Column(
         children: [
           Padding(
@@ -84,6 +85,7 @@ class _MoveToSheetState extends ConsumerState<MoveToSheet> {
               children: [
                 _DirOption(
                   label: s.t('根目录 (docs/)', 'Root (docs/)'),
+                  strings: s,
                   isCurrent: currentDir.isEmpty,
                   selected: _selectedDir.isEmpty,
                   depth: 0,
@@ -94,6 +96,7 @@ class _MoveToSheetState extends ConsumerState<MoveToSheet> {
                   return _DirOption(
                     label: getBaseName(dir),
                     subtitle: dir,
+                    strings: s,
                     isCurrent: dir == currentDir,
                     selected: _selectedDir == dir,
                     depth: depth,
@@ -113,6 +116,7 @@ class _DirOption extends StatelessWidget {
   const _DirOption({
     required this.label,
     this.subtitle,
+    required this.strings,
     required this.isCurrent,
     required this.selected,
     required this.depth,
@@ -121,6 +125,7 @@ class _DirOption extends StatelessWidget {
 
   final String label;
   final String? subtitle;
+  final AnchorStrings strings;
   final bool isCurrent;
   final bool selected;
   final int depth;
@@ -163,7 +168,10 @@ class _DirOption extends StatelessWidget {
                 ),
               ),
               if (isCurrent)
-                Text('当前', style: TextStyle(color: t.text3, fontSize: 11.5)),
+                Text(
+                  strings.t('当前', 'Current'),
+                  style: TextStyle(color: t.text3, fontSize: 11.5),
+                ),
             ],
           ),
         ),

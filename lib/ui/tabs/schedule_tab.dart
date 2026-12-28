@@ -247,7 +247,7 @@ class _ScheduleTabState extends ConsumerState<ScheduleTab> {
               padding: const EdgeInsets.only(bottom: 8),
               child: InkWell(
                 borderRadius: BorderRadius.circular(14),
-                onTap: () => showAnchorSheet<void>(
+                onTap: () => showAnchorPage<void>(
                   context: context,
                   builder: (_) => TaskEditorSheet(initialTask: task),
                 ),
@@ -381,7 +381,7 @@ class _ScheduleTabState extends ConsumerState<ScheduleTab> {
                 tooltip: s.addToDay,
                 shape: const CircleBorder(),
                 elevation: 3,
-                onPressed: () => showAnchorSheet<void>(
+                onPressed: () => showAnchorPage<void>(
                   context: context,
                   builder: (_) => TaskEditorSheet(initialDue: _selectedDate),
                 ),

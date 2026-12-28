@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:anchor_mobile/domain/doc_sync.dart';
 import 'package:anchor_mobile/domain/docs.dart';
+import 'package:anchor_mobile/l10n/app_lang.dart';
 import 'package:anchor_mobile/l10n/strings.dart';
 import 'package:anchor_mobile/store/workbench_notifier.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
@@ -62,7 +63,10 @@ class _DocReaderPageState extends ConsumerState<DocReaderPage> {
         if (bytes == null) {
           setState(() {
             _loading = false;
-            _error = 'PDF 文件未缓存且无法从远端加载';
+            _error = AppLang.strings.t(
+              'PDF 文件未缓存且无法从远端加载',
+              'PDF is not cached and cannot be loaded from remote',
+            );
           });
           return;
         }
@@ -123,6 +127,7 @@ class _DocReaderPageState extends ConsumerState<DocReaderPage> {
             context: context,
             onCopyToast: (msg) => ref.read(workbenchProvider.notifier).showToast(msg),
             docRelPath: widget.relPath,
+            strings: s,
             loadImageBytes: (p) => ref.read(workbenchProvider.notifier).loadAttachmentBytes(p),
             skinId: state.uiPrefs.skinId,
           )
@@ -153,7 +158,10 @@ class _DocReaderPageState extends ConsumerState<DocReaderPage> {
             Text(
               _isPdf
                   ? widget.relPath
-                  : '${widget.relPath} · $charCount 字 · 约 $readMins 分钟',
+                  : s.t(
+                      '${widget.relPath} · $charCount 字 · 约 $readMins 分钟',
+                      '${widget.relPath} · $charCount chars · ~$readMins min read',
+                    ),
               style: TextStyle(color: t.text3, fontSize: 11),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,

@@ -8,6 +8,7 @@ import 'package:anchor_mobile/domain/doc_sync.dart';
 import 'package:anchor_mobile/domain/docs.dart';
 import 'package:anchor_mobile/domain/merge.dart';
 import 'package:anchor_mobile/domain/types.dart';
+import 'package:anchor_mobile/l10n/app_lang.dart';
 import 'package:anchor_mobile/l10n/strings.dart';
 import 'package:anchor_mobile/services/reminder_service.dart';
 import 'package:anchor_mobile/storage/local_storage.dart';
@@ -61,6 +62,9 @@ class WorkbenchNotifier extends Notifier<WorkbenchState> {
     final syncState = await _storage.loadSyncState();
     final docsTree = await _storage.loadDocsTree();
     final pinnedDocs = await _storage.loadPinnedDocs();
+
+    // 同步全局语言上下文：服务层的同步错误 / 通知标题等无 BuildContext 代码读它
+    AppLang.code = uiPrefs.lang;
 
     state = state.copyWith(
       initialized: true,
@@ -183,6 +187,7 @@ class WorkbenchNotifier extends Notifier<WorkbenchState> {
     if (next.hapticsEnabled != state.uiPrefs.hapticsEnabled) {
       HapticTap.setEnabled(next.hapticsEnabled);
     }
+    AppLang.code = next.lang;
     state = state.copyWith(uiPrefs: next);
     await _prefs.saveUiPrefs(next);
   }

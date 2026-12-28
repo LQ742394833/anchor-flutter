@@ -162,7 +162,7 @@ class _NotesTabState extends ConsumerState<NotesTab> {
                                   padding: const EdgeInsets.only(bottom: 8),
                                   child: InkWell(
                                     borderRadius: BorderRadius.circular(14),
-                                    onTap: () => showAnchorSheet<void>(
+                                    onTap: () => showAnchorPage<void>(
                                       context: context,
                                       builder: (_) => NoteEditorSheet(initialNote: n),
                                     ),
@@ -256,7 +256,7 @@ class _NotesTabState extends ConsumerState<NotesTab> {
                 heroTag: 'fab_notes',
                 shape: const CircleBorder(),
                 elevation: 3,
-                onPressed: () => showAnchorSheet<void>(
+                onPressed: () => showAnchorPage<void>(
                   context: context,
                   builder: (_) => const NoteEditorSheet(),
                 ),

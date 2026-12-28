@@ -21,8 +21,8 @@ class TrashSheet extends ConsumerWidget {
     final deletedNotes = state.workspace.notes.where((e) => !e.isActive).toList();
     final total = deletedTasks.length + deletedNotes.length;
 
-    return SizedBox(
-      height: MediaQuery.of(context).size.height * 0.72,
+    // 全屏页（v1.9.6）：去掉原先写死的 72% 高度，改为占满整页
+    return AnchorPageScaffold(
       child: Column(
         children: [
           Padding(
@@ -68,6 +68,7 @@ class TrashSheet extends ConsumerWidget {
                   )
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+
                     children: [
                       ...deletedTasks.map((task) => _TrashRow(
                             icon: LucideIcons.circleCheck,

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:anchor_mobile/l10n/app_lang.dart';
 import 'package:anchor_mobile/sync/remote_client.dart';
 import 'package:anchor_mobile/sync/repo_path.dart';
 import 'package:dio/dio.dart';
@@ -64,14 +65,25 @@ class GitHubClient implements RemoteClient {
           headers: hdrs,
         );
       }
-      throw SyncError(code: 'network', message: '网络请求失败：${e.message ?? e.type.name}');
+      throw SyncError(
+        code: 'network',
+        message: AppLang.strings.t(
+          '网络请求失败：${e.message ?? e.type.name}',
+          'Network request failed: ${e.message ?? e.type.name}',
+        ),
+      );
     }
   }
 
   @override
   Future<({String name, String sha})> getBranch(String branch) async {
     final data = await _req('GET', 'repos/$owner/$repo/branches/${Uri.encodeComponent(branch)}');
-    if (data is! Map) throw const SyncError(code: 'unknown', message: 'GitHub 返回分支格式异常');
+    if (data is! Map) {
+      throw SyncError(
+        code: 'unknown',
+        message: AppLang.strings.t('GitHub 返回分支格式异常', 'Unexpected GitHub branch response'),
+      );
+    }
     final sha = (data['commit'] is Map ? data['commit']['sha'] : null)?.toString() ?? '';
     return (name: data['name']?.toString() ?? branch, sha: sha);
   }
@@ -81,7 +93,13 @@ class GitHubClient implements RemoteClient {
     final data = await _req('GET', 'repos/$owner/$repo/git/trees/$sha', query: {'recursive': 1});
     if (data is! Map) return const <RemoteTreeEntry>[];
     if (data['truncated'] == true) {
-      throw const SyncError(code: 'server', message: '仓库文件过多（tree truncated），请精简仓库后再试');
+      throw SyncError(
+        code: 'server',
+        message: AppLang.strings.t(
+          '仓库文件过多（tree truncated），请精简仓库后再试',
+          'Too many files in repo (tree truncated); slim down the repo and retry',
+        ),
+      );
     }
     if (data['tree'] is! List) return const <RemoteTreeEntry>[];
     return (data['tree'] as List)
@@ -112,7 +130,12 @@ class GitHubClient implements RemoteClient {
   Future<({String text, String? sha})> getFileContent(String path, String branch) async {
     final enc = encodeRepoFilePath(path);
     final data = await _req('GET', 'repos/$owner/$repo/contents/$enc', query: {'ref': branch});
-    if (data is! Map) throw const SyncError(code: 'not_found', message: '文件不存在');
+    if (data is! Map) {
+      throw SyncError(
+        code: 'not_found',
+        message: AppLang.strings.t('文件不存在', 'File not found'),
+      );
+    }
     final sha = data['sha']?.toString();
     final rawContent = data['content'];
     if (rawContent is String && rawContent.trim().isNotEmpty) {
@@ -130,7 +153,10 @@ class GitHubClient implements RemoteClient {
       final refData = await _req('GET', 'repos/$owner/$repo/git/ref/heads/$encBranch');
       final parentSha = (refData is Map && refData['object'] is Map) ? refData['object']['sha']?.toString() ?? '' : '';
       if (parentSha.isEmpty) {
-        throw const SyncError(code: 'not_found', message: '目标分支不存在');
+        throw SyncError(
+          code: 'not_found',
+          message: AppLang.strings.t('目标分支不存在', 'Target branch not found'),
+        );
       }
       final commitData = await _req('GET', 'repos/$owner/$repo/git/commits/$parentSha');
       final baseTreeSha = (commitData is Map && commitData['tree'] is Map) ? commitData['tree']['sha']?.toString() ?? '' : '';
@@ -179,7 +205,11 @@ class GitHubClient implements RemoteClient {
         rethrow;
       }
     }
-    throw const SyncError(code: 'conflict', status: 409, message: 'GitHub 大文件引用更新冲突');
+    throw SyncError(
+      code: 'conflict',
+      status: 409,
+      message: AppLang.strings.t('GitHub 大文件引用更新冲突', 'GitHub large-file reference update conflict'),
+    );
   }
 
   @override

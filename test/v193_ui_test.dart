@@ -167,7 +167,7 @@ void main() {
     expect(find.text('open-settings'), findsOneWidget);
   });
 
-  testWidgets('界面语言点击弹出选择面板，选中后才切换（v1.9.4）', (tester) async {
+  testWidgets('界面语言：点选即切换并回到设置主列表（v1.9.6 全屏二级页）', (tester) async {
     final fakePrefs = _FakePrefsStore();
     await tester.pumpWidget(
       ProviderScope(
@@ -180,17 +180,20 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 点击「界面语言」：弹出选择面板，语言尚未切换
+    // 点击「界面语言」：进入设置页内的语言二级页（不再弹底部面板）
     await tester.tap(find.text('界面语言'));
     await tester.pumpAndSettle();
     expect(find.text('选择界面显示语言'), findsOneWidget);
-    expect(fakePrefs._ui.lang, 'zh');
+    expect(fakePrefs._ui.lang, 'zh', reason: '进入语言页不应改变当前语言');
 
-    // 选 English 后才真正切换
+    // 选 English：立即写入偏好并回到设置主列表
     await tester.tap(find.text('English'));
     await tester.pumpAndSettle();
     expect(fakePrefs._ui.lang, 'en');
     expect(find.text('选择界面显示语言'), findsNothing);
+    // 回到设置主列表后标题已是英文（说明英文界面真正生效，而不是只写偏好）
+    expect(find.text('Settings'), findsOneWidget, reason: '选完语言应回到设置主列表且界面切到英文');
+    expect(find.text('Appearance'), findsOneWidget, reason: '设置主列表文案应随语言切换为英文');
   });
 
   testWidgets('日程页去掉「排入新任务」按钮，改为右下角 + 号 FAB（v1.9.4）', (tester) async {

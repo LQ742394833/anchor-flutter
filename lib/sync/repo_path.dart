@@ -1,3 +1,5 @@
+import 'package:anchor_mobile/l10n/app_lang.dart';
+
 enum SyncProvider { gitee, github, gitlab }
 
 SyncProvider normalizeProvider(String? raw) {
@@ -61,7 +63,10 @@ String normalizeRepoPath(String input, {SyncProvider provider = SyncProvider.git
   final norm = normalizeRepoPath(repo, provider: provider);
   final label = syncProviderLabel(provider);
   if (norm.isEmpty || RegExp(r'\s').hasMatch(norm)) {
-    throw SyncError(code: 'config', message: '请先填写 $label 仓库路径');
+    throw SyncError(
+      code: 'config',
+      message: AppLang.strings.t('请先填写 $label 仓库路径', 'Enter the $label repository path first'),
+    );
   }
   final parts = norm.split('/').where((p) => p.isNotEmpty).toList();
   final validCount = provider == SyncProvider.gitlab ? parts.length >= 2 : parts.length == 2;
@@ -69,7 +74,10 @@ String normalizeRepoPath(String input, {SyncProvider provider = SyncProvider.git
     final example = provider == SyncProvider.gitlab ? 'group/sub/repo' : 'owner/repo';
     throw SyncError(
       code: 'config',
-      message: '仓库路径格式应为 $example（可直接粘贴 $label 仓库地址，不要填源码仓库）',
+      message: AppLang.strings.t(
+        '仓库路径格式应为 $example（可直接粘贴 $label 仓库地址，不要填源码仓库）',
+        'Repository path should look like $example (paste the $label data repo URL, not the source repo)',
+      ),
     );
   }
   final repoName = parts.last;

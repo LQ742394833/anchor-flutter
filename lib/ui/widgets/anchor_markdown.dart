@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:anchor_mobile/domain/doc_sync.dart';
 import 'package:anchor_mobile/domain/markdown_image.dart';
+import 'package:anchor_mobile/l10n/strings.dart';
 import 'package:anchor_mobile/theme/anchor_tokens.g.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:flutter/services.dart';
@@ -45,6 +46,7 @@ class _MdCtx {
     this.docRelPath,
     this.loadImageBytes,
     this.onCopyToast,
+    this.strings = const AnchorStrings('zh'),
   });
 
   final AnchorTokens tokens;
@@ -53,6 +55,12 @@ class _MdCtx {
   final String? docRelPath;
   final DocImageBytesLoader? loadImageBytes;
   final void Function(String msg)? onCopyToast;
+
+  /// 双语字典（v1.9.6）：callout 标签、代码块「复制」等局部文案走它
+  final AnchorStrings strings;
+
+  /// 代码块「已复制」提示文案（按当前语言）
+  String get copyCodeToast => strings.t('已复制代码', 'Code copied');
 
   /// 纯印诗境：正文与代码块一律零底色填充（对齐 PC v1.8.2）
   bool get isPurePrint => skinId == 'pure-print';
@@ -84,6 +92,7 @@ ParsedMarkdownResult buildAnchorMarkdownBlocks({
   String? docRelPath,
   DocImageBytesLoader? loadImageBytes,
   String? skinId,
+  AnchorStrings? strings,
 }) {
   final ctx = _MdCtx(
     tokens: tokens,
@@ -92,6 +101,7 @@ ParsedMarkdownResult buildAnchorMarkdownBlocks({
     docRelPath: docRelPath,
     loadImageBytes: loadImageBytes,
     onCopyToast: onCopyToast,
+    strings: strings ?? const AnchorStrings('zh'),
   );
 
   final blocks = <Widget>[];
@@ -387,6 +397,8 @@ Widget? _renderBlock({
         tokens: t,
         flat: ctx.isPurePrint,
         onCopyToast: ctx.onCopyToast,
+        copyText: ctx.strings.t('复制', 'Copy'),
+        copyToastText: ctx.copyCodeToast,
       );
 
     case 'blockquote':
@@ -496,11 +508,23 @@ Widget _renderBlockquoteOrCallout(md.Element node, _MdCtx ctx) {
     final body = rawText.substring(match.end).trim();
     // Callout 语义色统一走 `--md-callout-*` 令牌（对齐 PC v1.8.2）；纯印底色透明
     final (Color accent, IconData icon, String label) = switch (kind) {
-      'TIP' => (t.mdCalloutTip, LucideIcons.lightbulb, '提示 · TIP'),
-      'IMPORTANT' => (t.mdCalloutImportant, LucideIcons.messageSquareWarning, '重要 · IMPORTANT'),
-      'WARNING' => (t.mdCalloutWarning, LucideIcons.triangleAlert, '注意 · WARNING'),
-      'CAUTION' => (t.mdCalloutCaution, LucideIcons.octagonAlert, '警告 · CAUTION'),
-      _ => (t.mdCalloutNote, LucideIcons.info, '说明 · NOTE'),
+      'TIP' => (t.mdCalloutTip, LucideIcons.lightbulb, ctx.strings.t('提示 · TIP', 'Tip')),
+      'IMPORTANT' => (
+          t.mdCalloutImportant,
+          LucideIcons.messageSquareWarning,
+          ctx.strings.t('重要 · IMPORTANT', 'Important')
+        ),
+      'WARNING' => (
+          t.mdCalloutWarning,
+          LucideIcons.triangleAlert,
+          ctx.strings.t('注意 · WARNING', 'Warning')
+        ),
+      'CAUTION' => (
+          t.mdCalloutCaution,
+          LucideIcons.octagonAlert,
+          ctx.strings.t('警告 · CAUTION', 'Caution')
+        ),
+      _ => (t.mdCalloutNote, LucideIcons.info, ctx.strings.t('说明 · NOTE', 'Note')),
     };
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 9),
@@ -1229,6 +1253,8 @@ class _CodeCard extends StatelessWidget {
     required this.tokens,
     this.flat = false,
     this.onCopyToast,
+    this.copyText,
+    this.copyToastText,
   });
 
   final String code;
@@ -1238,6 +1264,12 @@ class _CodeCard extends StatelessWidget {
   /// 纯印诗境：代码块零底色填充（对齐 PC v1.8.2）
   final bool flat;
   final void Function(String msg)? onCopyToast;
+
+  /// 「复制」按钮文字（按当前语言；为空时回落中文，兼容旧调用）
+  final String? copyText;
+
+  /// 复制成功后的 toast 文案（按当前语言）
+  final String? copyToastText;
 
   @override
   Widget build(BuildContext context) {
@@ -1274,14 +1306,17 @@ class _CodeCard extends StatelessWidget {
                 InkWell(
                   onTap: () async {
                     await Clipboard.setData(ClipboardData(text: code));
-                    onCopyToast?.call('已复制代码');
+                    onCopyToast?.call(copyToastText ?? '已复制代码');
                   },
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(LucideIcons.copy, size: 12, color: t.text3),
                       const SizedBox(width: 4),
-                      Text('复制', style: TextStyle(color: t.text3, fontSize: 11)),
+                      Text(
+                        copyText ?? '复制',
+                        style: TextStyle(color: t.text3, fontSize: 11),
+                      ),
                     ],
                   ),
                 ),
@@ -1313,10 +1348,14 @@ class AnchorMarkdownPreview extends StatelessWidget {
     super.key,
     required this.source,
     this.baseFontSize = 14.5,
+    this.strings = const AnchorStrings('zh'),
   });
 
   final String source;
   final double baseFontSize;
+
+  /// 双语字典（v1.9.6）：callout 标签与代码块「复制」按当前语言渲染
+  final AnchorStrings strings;
 
   @override
   Widget build(BuildContext context) {
@@ -1326,6 +1365,7 @@ class AnchorMarkdownPreview extends StatelessWidget {
       tokens: t,
       context: context,
       baseFontSize: baseFontSize,
+      strings: strings,
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

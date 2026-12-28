@@ -147,7 +147,7 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
         // 避免重复压栈（例如检查期间用户已手动打开设置页 / 已有弹层）
         if (navigator.canPop()) return;
         await navigator.push<void>(
-          MaterialPageRoute<void>(
+          AnchorPageRoute<void>(
             builder: (_) => SettingsSheet(openAbout: true, initialUpdate: res),
           ),
         );
@@ -257,7 +257,7 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
             const SizedBox(width: 8),
             InkWell(
               borderRadius: BorderRadius.circular(14),
-              onTap: () => showAnchorSheet<void>(
+              onTap: () => showAnchorPage<void>(
                 context: context,
                 builder: (_) => const SyncSheet(),
               ),
@@ -299,7 +299,7 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
         actions: [
           IconButton(
             tooltip: s.search,
-            onPressed: () => showAnchorSheet<void>(
+            onPressed: () => showAnchorPage<void>(
               context: context,
               builder: (_) => const SearchSheet(),
             ),
@@ -311,7 +311,7 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
                 ? null
                 : () {
                     if (!state.syncConfig.isConfigured) {
-                      showAnchorSheet<void>(
+                      showAnchorPage<void>(
                         context: context,
                         builder: (_) => const SyncSheet(),
                       );
@@ -330,8 +330,9 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
           IconButton(
             tooltip: s.settings,
             // v1.9.1：设置页改为全屏页（push 新路由），不再用底部抽屉
-            onPressed: () => Navigator.of(context).push<void>(
-              MaterialPageRoute<void>(builder: (_) => const SettingsSheet()),
+            onPressed: () => showAnchorPage<void>(
+              context: context,
+              builder: (_) => const SettingsSheet(),
             ),
             icon: Icon(LucideIcons.settings, size: 19, color: t.text2),
           ),

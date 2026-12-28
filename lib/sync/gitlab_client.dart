@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:anchor_mobile/l10n/app_lang.dart';
 import 'package:anchor_mobile/sync/remote_client.dart';
 import 'package:anchor_mobile/sync/repo_path.dart';
 import 'package:dio/dio.dart';
@@ -53,7 +54,13 @@ class GitLabClient implements RemoteClient {
       if (status != null) {
         throw mapRemoteHttpError(SyncProvider.gitlab, status, e.response?.data, e.message ?? 'HTTP $status');
       }
-      throw SyncError(code: 'network', message: '网络请求失败：${e.message ?? e.type.name}');
+      throw SyncError(
+        code: 'network',
+        message: AppLang.strings.t(
+          '网络请求失败：${e.message ?? e.type.name}',
+          'Network request failed: ${e.message ?? e.type.name}',
+        ),
+      );
     }
   }
 
@@ -73,7 +80,12 @@ class GitLabClient implements RemoteClient {
       'GET',
       'projects/$_projectId/repository/branches/${Uri.encodeComponent(branch)}',
     );
-    if (data is! Map) throw const SyncError(code: 'unknown', message: 'GitLab 返回分支格式异常');
+    if (data is! Map) {
+      throw SyncError(
+        code: 'unknown',
+        message: AppLang.strings.t('GitLab 返回分支格式异常', 'Unexpected GitLab branch response'),
+      );
+    }
     final sha = (data['commit'] is Map ? data['commit']['id'] : null)?.toString() ?? '';
     return (name: data['name']?.toString() ?? branch, sha: sha);
   }
@@ -109,7 +121,13 @@ class GitLabClient implements RemoteClient {
         return out;
       }
     }
-    throw const SyncError(code: 'server', message: 'GitLab 仓库文件过多（超过分页上限）');
+    throw SyncError(
+      code: 'server',
+      message: AppLang.strings.t(
+        'GitLab 仓库文件过多（超过分页上限）',
+        'Too many files in GitLab repo (pagination limit exceeded)',
+      ),
+    );
   }
 
   @override
@@ -126,7 +144,12 @@ class GitLabClient implements RemoteClient {
   Future<({String text, String? sha})> getFileContent(String path, String branch) async {
     final enc = Uri.encodeComponent(path);
     final data = await _req('GET', 'projects/$_projectId/repository/files/$enc', query: {'ref': branch});
-    if (data is! Map) throw const SyncError(code: 'not_found', message: '文件不存在');
+    if (data is! Map) {
+      throw SyncError(
+        code: 'not_found',
+        message: AppLang.strings.t('文件不存在', 'File not found'),
+      );
+    }
     final blobId = data['blob_id']?.toString();
     final content = data['content'];
     if (content is String && content.trim().isNotEmpty) {
@@ -146,7 +169,14 @@ class GitLabClient implements RemoteClient {
     if (isUpdate) {
       final meta = await _getFileMeta(path, opts.branch);
       if (meta.blobId != null && meta.blobId != opts.sha) {
-        throw const SyncError(code: 'conflict', status: 409, message: '远端内容已变化（blob_id 不匹配）');
+        throw SyncError(
+          code: 'conflict',
+          status: 409,
+          message: AppLang.strings.t(
+            '远端内容已变化（blob_id 不匹配）',
+            'Remote content changed (blob_id mismatch)',
+          ),
+        );
       }
       lastCommitId = meta.lastCommitId;
     }
@@ -181,7 +211,14 @@ class GitLabClient implements RemoteClient {
   }) async {
     final meta = await _getFileMeta(path, branch);
     if (meta.blobId != null && meta.blobId != sha) {
-      throw const SyncError(code: 'conflict', status: 409, message: '远端内容已变化（blob_id 不匹配）');
+      throw SyncError(
+          code: 'conflict',
+          status: 409,
+          message: AppLang.strings.t(
+            '远端内容已变化（blob_id 不匹配）',
+            'Remote content changed (blob_id mismatch)',
+          ),
+        );
     }
     final enc = Uri.encodeComponent(path);
     await _req(

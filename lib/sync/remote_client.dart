@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:anchor_mobile/l10n/app_lang.dart';
 import 'package:anchor_mobile/sync/repo_path.dart';
 
 class RemoteTreeEntry {
@@ -88,6 +89,7 @@ SyncError mapRemoteHttpError(
 }) {
   final label = syncProviderLabel(provider);
   final msg = _extractMessage(data, fallback);
+  final s = AppLang.strings;
 
   final remaining = headers['x-ratelimit-remaining'];
   if (status == 403 && remaining == '0') {
@@ -95,20 +97,39 @@ SyncError mapRemoteHttpError(
     return SyncError(
       code: 'server',
       status: status,
-      message: '$label 接口限流：配额已用尽，请稍后重试${reset.isNotEmpty ? '（重置 $reset）' : ''}',
+      message: s.t(
+        '$label 接口限流：配额已用尽，请稍后重试${reset.isNotEmpty ? '（重置 $reset）' : ''}',
+        '$label rate limit: quota exhausted, try again later${reset.isNotEmpty ? ' (reset $reset)' : ''}',
+      ),
     );
   }
   if (status == 429) {
-    return SyncError(code: 'server', status: status, message: '$label 接口限流：$msg');
+    return SyncError(
+      code: 'server',
+      status: status,
+      message: s.t('$label 接口限流：$msg', '$label rate limited: $msg'),
+    );
   }
   if (status == 401 || status == 403) {
-    return SyncError(code: 'auth', status: status, message: '认证失败：$msg');
+    return SyncError(
+      code: 'auth',
+      status: status,
+      message: s.t('认证失败：$msg', 'Authentication failed: $msg'),
+    );
   }
   if (status == 404) {
-    return SyncError(code: 'not_found', status: status, message: '资源不存在：$msg');
+    return SyncError(
+      code: 'not_found',
+      status: status,
+      message: s.t('资源不存在：$msg', 'Resource not found: $msg'),
+    );
   }
   if (status == 409 || status == 422) {
-    return SyncError(code: 'conflict', status: status, message: '远端内容已变化：$msg');
+    return SyncError(
+      code: 'conflict',
+      status: status,
+      message: s.t('远端内容已变化：$msg', 'Remote content changed: $msg'),
+    );
   }
   if (provider == SyncProvider.gitlab && status == 400) {
     final lower = msg.toLowerCase();
@@ -118,11 +139,23 @@ SyncError mapRemoteHttpError(
         lower.contains('last_commit_id') ||
         lower.contains('has been modified') ||
         lower.contains('does not match')) {
-      return SyncError(code: 'conflict', status: status, message: '远端内容已变化：$msg');
+      return SyncError(
+        code: 'conflict',
+        status: status,
+        message: s.t('远端内容已变化：$msg', 'Remote content changed: $msg'),
+      );
     }
   }
   if (status >= 500) {
-    return SyncError(code: 'server', status: status, message: '$label 服务异常：$msg');
+    return SyncError(
+      code: 'server',
+      status: status,
+      message: s.t('$label 服务异常：$msg', '$label server error: $msg'),
+    );
   }
-  return SyncError(code: 'unknown', status: status, message: '$label 请求失败：$msg');
+  return SyncError(
+    code: 'unknown',
+    status: status,
+    message: s.t('$label 请求失败：$msg', '$label request failed: $msg'),
+  );
 }

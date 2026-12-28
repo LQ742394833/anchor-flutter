@@ -53,87 +53,57 @@ class _KnowledgeTabState extends ConsumerState<KnowledgeTab> {
   }
 
   Future<void> _createNewDoc(AnchorStrings s, {String parentDir = ''}) async {
-    final pathCtrl = TextEditingController(
-      text: parentDir.isEmpty ? '' : '$parentDir/',
-    );
-    final t = context.tokens;
-    final ok = await showDialog<bool>(
+    // v1.9.6：「输入文档路径」由居中弹窗改为全屏页（AnchorInputPage）
+    final input = await showAnchorInputPage(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: t.surface,
-        title: Text(s.kbNewDoc, style: TextStyle(color: t.text1, fontSize: 16)),
-        content: TextField(
-          controller: pathCtrl,
-          autofocus: true,
-          decoration: InputDecoration(hintText: s.kbDocPathHint),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(s.cancel)),
-          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(s.create)),
-        ],
-      ),
+      strings: s,
+      title: s.kbNewDoc,
+      initialText: parentDir.isEmpty ? '' : '$parentDir/',
+      hintText: s.kbDocPathHint,
+      confirmLabel: s.create,
     );
-    var rel = normalizeDocRelPath(pathCtrl.text.trim());
-    pathCtrl.dispose();
-    if (ok == true && rel.isNotEmpty) {
+    var rel = normalizeDocRelPath((input ?? '').trim());
+    if (rel.isNotEmpty) {
       if (!rel.toLowerCase().endsWith('.md')) rel = '$rel.md';
       final title = stripDocExtension(getBaseName(rel));
       await ref.read(workbenchProvider.notifier).saveDocContent(rel, '# $title\n\n');
       if (mounted) {
-        await Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => DocReaderPage(relPath: rel)),
+        await showAnchorPage<void>(
+          context: context,
+          builder: (_) => DocReaderPage(relPath: rel),
         );
       }
     }
   }
 
   Future<void> _createNewFolder(AnchorStrings s, {String parentDir = ''}) async {
-    final pathCtrl = TextEditingController(
-      text: parentDir.isEmpty ? '' : '$parentDir/',
-    );
-    final t = context.tokens;
-    final ok = await showDialog<bool>(
+    // v1.9.6：「输入目录路径」由居中弹窗改为全屏页（AnchorInputPage）
+    final input = await showAnchorInputPage(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: t.surface,
-        title: Text(s.t('新建目录', 'New Folder'), style: TextStyle(color: t.text1, fontSize: 16)),
-        content: TextField(
-          controller: pathCtrl,
-          autofocus: true,
-          decoration: InputDecoration(hintText: s.t('目录路径，如：工作/项目A', 'e.g. work/project-a')),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(s.cancel)),
-          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(s.create)),
-        ],
-      ),
+      strings: s,
+      title: s.t('新建目录', 'New Folder'),
+      initialText: parentDir.isEmpty ? '' : '$parentDir/',
+      hintText: s.t('目录路径，如：工作/项目A', 'e.g. work/project-a'),
+      confirmLabel: s.create,
     );
-    final rel = normalizeDocRelPath(pathCtrl.text.trim());
-    pathCtrl.dispose();
-    if (ok == true && rel.isNotEmpty) {
+    final rel = normalizeDocRelPath((input ?? '').trim());
+    if (rel.isNotEmpty) {
       await ref.read(workbenchProvider.notifier).createFolder(rel);
       if (mounted) setState(() => _expanded.add(rel));
     }
   }
 
   Future<void> _renameDocDialog(AnchorStrings s, String relPath) async {
-    final ctrl = TextEditingController(text: getBaseName(relPath));
-    final t = context.tokens;
-    final ok = await showDialog<bool>(
+    // v1.9.6：「重命名」由居中弹窗改为全屏页（AnchorInputPage）
+    final input = await showAnchorInputPage(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: t.surface,
-        title: Text(s.t('重命名文档', 'Rename Document'), style: TextStyle(color: t.text1, fontSize: 16)),
-        content: TextField(controller: ctrl, autofocus: true),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(s.cancel)),
-          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(s.confirm)),
-        ],
-      ),
+      strings: s,
+      title: s.t('重命名文档', 'Rename Document'),
+      initialText: getBaseName(relPath),
+      confirmLabel: s.confirm,
     );
-    final nextName = ctrl.text.trim();
-    ctrl.dispose();
-    if (ok == true && nextName.isNotEmpty) {
+    final nextName = (input ?? '').trim();
+    if (nextName.isNotEmpty) {
       await ref.read(workbenchProvider.notifier).renameDoc(relPath, nextName);
     }
   }
@@ -213,7 +183,7 @@ class _KnowledgeTabState extends ConsumerState<KnowledgeTab> {
                   title: Text(s.t('移动到…', 'Move to…')),
                   onTap: () {
                     Navigator.of(ctx).pop();
-                    showAnchorSheet<void>(
+                    showAnchorPage<void>(
                       context: context,
                       builder: (_) => MoveToSheet(sourceRelPath: relPath),
                     );
@@ -257,8 +227,9 @@ class _KnowledgeTabState extends ConsumerState<KnowledgeTab> {
   }
 
   void _openDoc(String relPath) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => DocReaderPage(relPath: relPath)),
+    showAnchorPage<void>(
+      context: context,
+      builder: (_) => DocReaderPage(relPath: relPath),
     );
   }
 
@@ -334,10 +305,9 @@ class _KnowledgeTabState extends ConsumerState<KnowledgeTab> {
                   IconButton(
                     tooltip: s.t('知识星球', 'Knowledge Planet'),
                     onPressed: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const KnowledgePlanetPage(),
-                        ),
+                      showAnchorPage<void>(
+                        context: context,
+                        builder: (_) => const KnowledgePlanetPage(),
                       );
                     },
                     icon: Icon(LucideIcons.orbit, size: 18, color: t.accent),
@@ -361,7 +331,7 @@ class _KnowledgeTabState extends ConsumerState<KnowledgeTab> {
                           backgroundColor: t.accent,
                           foregroundColor: t.accentInk,
                         ),
-                        onPressed: () => showAnchorSheet<void>(
+                        onPressed: () => showAnchorPage<void>(
                           context: context,
                           builder: (_) => const SyncSheet(),
                         ),

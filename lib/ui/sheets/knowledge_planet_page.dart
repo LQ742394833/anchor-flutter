@@ -7,6 +7,7 @@ import 'package:anchor_mobile/store/workbench_notifier.dart';
 import 'package:anchor_mobile/theme/anchor_tokens.g.dart';
 import 'package:anchor_mobile/ui/sheets/doc_reader_sheet.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
+import 'package:anchor_mobile/ui/widgets/common_ui.dart';
 import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -621,12 +622,11 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
                             Text(
                               _scanning
                                   ? s.t('扫描中 $_scanDone/$_scanTotal…', 'Scanning $_scanDone/$_scanTotal…')
-                                  : s.t(
-                                      '${visibleNodes.length} 星球 · ${visibleEdges.length} 航线'
-                                      '${_uncachedMdCount > 0 ? ' · $_uncachedMdCount 篇待扫描' : ''}',
-                                      '${visibleNodes.length} planets · ${visibleEdges.length} routes'
-                                      '${_uncachedMdCount > 0 ? ' · $_uncachedMdCount to scan' : ''}',
-                                    ),
+                                  : s.isEn
+                                      ? '${visibleNodes.length} planets · ${visibleEdges.length} routes'
+                                          '${_uncachedMdCount > 0 ? ' · $_uncachedMdCount to scan' : ''}'
+                                      : '${visibleNodes.length} 星球 · ${visibleEdges.length} 航线'
+                                          '${_uncachedMdCount > 0 ? ' · $_uncachedMdCount 篇待扫描' : ''}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(color: t.text3, fontSize: 11, height: 1.3),
@@ -816,9 +816,10 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
                                                     ),
                                                   ),
                                                   Text(
+                                                    // v1.9.6：先取语言相关的标签文本，再拼入 s.t，避免英文界面混入中文「根目录」
                                                     s.t(
-                                                      '${item.folder.isEmpty ? '根目录' : item.folder} · 出 ${item.outDegree} / 入 ${item.inDegree}',
-                                                      '${item.folder.isEmpty ? 'Root' : item.folder} · out ${item.outDegree} / in ${item.inDegree}',
+                                                      '${item.folder.isEmpty ? s.t('根目录', 'Root') : item.folder} · 出 ${item.outDegree} / 入 ${item.inDegree}',
+                                                      '${item.folder.isEmpty ? s.t('根目录', 'Root') : item.folder} · out ${item.outDegree} / in ${item.inDegree}',
                                                     ),
                                                     maxLines: 1,
                                                     overflow: TextOverflow.ellipsis,
@@ -987,10 +988,9 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
                                   ),
                                   onPressed: () {
                                     final targetPath = selectedNode.path;
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute<void>(
-                                        builder: (_) => DocReaderPage(relPath: targetPath),
-                                      ),
+                                    showAnchorPage<void>(
+                                      context: context,
+                                      builder: (_) => DocReaderPage(relPath: targetPath),
                                     );
                                   },
                                   icon: const Icon(LucideIcons.bookOpen, size: 15),

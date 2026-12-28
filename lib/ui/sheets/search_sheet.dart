@@ -49,8 +49,8 @@ class _SearchSheetState extends ConsumerState<SearchSheet> {
       docsTree: state.docsTree,
     );
 
-    return SizedBox(
-      height: MediaQuery.of(context).size.height * 0.82,
+    // 全屏页（v1.9.6）：去掉原先 82% 高度限制，改为占满整页
+    return AnchorPageScaffold(
       child: Column(
         children: [
           Padding(
@@ -154,7 +154,7 @@ class _SearchSheetState extends ConsumerState<SearchSheet> {
                                   onTap: () {
                                     _commitRecent();
                                     Navigator.of(context).pop();
-                                    showAnchorSheet<void>(
+                                    showAnchorPage<void>(
                                       context: context,
                                       builder: (_) => TaskEditorSheet(initialTask: task),
                                     );
@@ -170,10 +170,9 @@ class _SearchSheetState extends ConsumerState<SearchSheet> {
                                   onTap: () {
                                     _commitRecent();
                                     Navigator.of(context).pop();
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute<void>(
-                                        builder: (_) => DocReaderPage(relPath: doc.relPath),
-                                      ),
+                                    showAnchorPage<void>(
+                                      context: context,
+                                      builder: (_) => DocReaderPage(relPath: doc.relPath),
                                     );
                                   },
                                 )),
@@ -187,7 +186,7 @@ class _SearchSheetState extends ConsumerState<SearchSheet> {
                                   onTap: () {
                                     _commitRecent();
                                     Navigator.of(context).pop();
-                                    showAnchorSheet<void>(
+                                    showAnchorPage<void>(
                                       context: context,
                                       builder: (_) => NoteEditorSheet(initialNote: note),
                                     );

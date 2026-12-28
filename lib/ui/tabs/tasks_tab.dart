@@ -168,6 +168,7 @@ class _TasksTabState extends ConsumerState<TasksTab> {
     final lunar = getLunarDate(state.today);
     final parsedToday = parseLocalDate(state.today);
     final dayNum = parsedToday?.day.toString() ?? state.today.substring(8);
+    // 中文显示农历月（无农历则显示「N月」），英文只显示月份数字
     final monthStr = state.uiPrefs.lang == 'zh'
         ? (lunar?.month ?? '${parsedToday?.month ?? ''}月')
         : '${parsedToday?.month ?? ''}';
@@ -291,7 +292,7 @@ class _TasksTabState extends ConsumerState<TasksTab> {
                 heroTag: 'fab_tasks',
                 shape: const CircleBorder(),
                 elevation: 3,
-                onPressed: () => showAnchorSheet<void>(
+                onPressed: () => showAnchorPage<void>(
                   context: context,
                   builder: (_) => TaskEditorSheet(
                     initialDue: _filter == _TaskFilter.today ? state.today : '',
@@ -481,7 +482,7 @@ class _TasksTabState extends ConsumerState<TasksTab> {
                       strings: s,
                       onToggle: () => notifier.toggleTaskDone(task.id),
                       onLongPress: () => _showQuickReschedule(task, today, s),
-                      onTap: () => showAnchorSheet<void>(
+                      onTap: () => showAnchorPage<void>(
                         context: context,
                         builder: (_) => TaskEditorSheet(initialTask: task),
                       ),
@@ -1065,7 +1066,7 @@ class _StatusBoardPager extends StatelessWidget {
                           final proj = projectById[task.projectId];
                           return InkWell(
                             borderRadius: BorderRadius.circular(12),
-                            onTap: () => showAnchorSheet<void>(
+                            onTap: () => showAnchorPage<void>(
                               context: context,
                               builder: (_) => TaskEditorSheet(initialTask: task),
                             ),
@@ -1266,7 +1267,7 @@ class _ProjectBoardPager extends StatelessWidget {
           const SizedBox(height: 8),
           Expanded(child: _buildTaskList(context, colTasks)),
           TextButton.icon(
-            onPressed: () => showAnchorSheet<void>(
+            onPressed: () => showAnchorPage<void>(
               context: context,
               builder: (_) => TaskEditorSheet(initialProjectId: proj.id),
             ),
@@ -1289,7 +1290,7 @@ class _ProjectBoardPager extends StatelessWidget {
         final task = colTasks[i];
         return InkWell(
           borderRadius: BorderRadius.circular(12),
-          onTap: () => showAnchorSheet<void>(
+          onTap: () => showAnchorPage<void>(
             context: context,
             builder: (_) => TaskEditorSheet(initialTask: task),
           ),

@@ -122,7 +122,9 @@ class _SyncSheetState extends ConsumerState<SyncSheet> {
         ? DateTime.fromMillisecondsSinceEpoch(lastSync).toLocal().toString().substring(0, 19)
         : s.syncUnsynced;
 
-    return SingleChildScrollView(
+    // 全屏页（v1.9.6）：由 AnchorPageScaffold 提供画布底色与安全区
+    return AnchorPageScaffold(
+      child: SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(20, 6, 20, 24 + bottomInset),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -343,6 +345,7 @@ class _SyncSheetState extends ConsumerState<SyncSheet> {
             label: Text(s.syncClearLocal),
           ),
         ],
+      ),
       ),
     );
   }

@@ -93,7 +93,9 @@ class _NoteEditorSheetState extends ConsumerState<NoteEditorSheet> {
     final t = context.tokens;
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
-    return SingleChildScrollView(
+    // 全屏页（v1.9.6）：由 AnchorPageScaffold 提供画布底色与安全区
+    return AnchorPageScaffold(
+      child: SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(20, 4, 20, 22 + bottomInset),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -169,7 +171,7 @@ class _NoteEditorSheetState extends ConsumerState<NoteEditorSheet> {
               ),
               child: _textCtrl.text.isEmpty
                   ? Text(s.noteTextHint, style: TextStyle(color: t.text4, fontSize: 14))
-                  : AnchorMarkdownPreview(source: _textCtrl.text, baseFontSize: 14.5),
+                  : AnchorMarkdownPreview(source: _textCtrl.text, baseFontSize: 14.5, strings: s),
             )
           else
             TextField(
@@ -192,6 +194,7 @@ class _NoteEditorSheetState extends ConsumerState<NoteEditorSheet> {
           ),
           ],
         ],
+      ),
       ),
     );
   }
@@ -227,7 +230,7 @@ class _NotePreview extends ConsumerWidget {
           ),
           child: text.isEmpty
               ? Text(s.noteEmptyBody, style: TextStyle(color: t.text3, fontSize: 14, height: 1.6))
-              : AnchorMarkdownPreview(source: text, baseFontSize: 15),
+              : AnchorMarkdownPreview(source: text, baseFontSize: 15, strings: s),
         ),
         if (note.tags.isNotEmpty) ...[
           const SizedBox(height: 12),

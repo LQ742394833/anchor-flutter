@@ -1,5 +1,6 @@
 import 'package:anchor_mobile/domain/date.dart';
 import 'package:anchor_mobile/domain/types.dart';
+import 'package:anchor_mobile/l10n/app_lang.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
@@ -127,7 +128,8 @@ class ReminderService {
         final tzTime = tz.TZDateTime.from(plan.fireAt, tz.local);
         await _plugin.zonedSchedule(
           id: plan.id,
-          title: '锚点待办提醒',
+          // 通知标题跟随当前界面语言（无 BuildContext，读全局语言上下文）
+          title: AppLang.strings.t('锚点待办提醒', 'Anchor Task Reminder'),
           body: plan.title,
           scheduledDate: tzTime,
           notificationDetails: details,

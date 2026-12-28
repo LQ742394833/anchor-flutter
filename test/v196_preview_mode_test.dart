@@ -77,7 +77,11 @@ Note _note({String id = 'n1', String text = '## 想法\n- 先看预览'}) => Not
       updatedAt: 1766900000000,
     );
 
-/// 挂载一个能在测试里点击打开的入口，返回容器
+/// 挂载一个能在测试里点击打开的入口，返回容器。
+///
+/// v1.9.6：待办/随手记详情已由底部抽屉改为全屏页面（`AnchorPageRoute`），
+/// 页面组件自带 `AnchorPageScaffold`，因此这里直接作为 `MaterialApp.home` 挂载，
+/// 不再需要用 `showModalBottomSheet` 包一层。
 Future<ProviderContainer> _pumpSheetHost(
   WidgetTester tester, {
   required List<Task> tasks,
@@ -96,25 +100,10 @@ Future<ProviderContainer> _pumpSheetHost(
       container: container,
       child: MaterialApp(
         theme: buildAnchorThemeData(prefs: const UiPrefs(), brightness: Brightness.light),
-        home: Scaffold(
-          body: Builder(
-            builder: (ctx) => Center(
-              child: TextButton(
-                onPressed: () => showModalBottomSheet<void>(
-                  context: ctx,
-                  isScrollControlled: true,
-                  backgroundColor: Colors.transparent,
-                  builder: (_) => sheetBuilder(),
-                ),
-                child: const Text('open-sheet'),
-              ),
-            ),
-          ),
-        ),
+        home: sheetBuilder(),
       ),
     ),
   );
-  await tester.tap(find.text('open-sheet'));
   await tester.pump(const Duration(milliseconds: 100));
   return container;
 }
