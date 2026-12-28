@@ -81,6 +81,18 @@ class AnchorStrings {
   String get clearDate => t('清除日期', 'Clear');
   String get postponeOverdue => t('顺延逾期到今天', 'Move overdue to today');
   String get noTasks => t('暂无匹配待办', 'No matching tasks');
+  // 待办详情（只读预览态，v1.9.6）：默认先看 Markdown 渲染后的正文，再决定是否编辑
+  String get taskDetail => t('待办详情', 'Task Details');
+  String get taskEmptyBody => t('这条待办还没有正文内容，点右上角「编辑」补充。', 'No content yet. Tap Edit at top right to add details.');
+  String get deleteTaskConfirmTitle => t('删除这条待办？', 'Delete this task?');
+  String get deleteTaskConfirmMsg => t(
+        '删除采用软删除：本地立即隐藏并随下次同步通知 PC 端，3 天后彻底清理。',
+        'Soft delete: hidden locally now, desktop notified on next sync, purged after 3 days.',
+      );
+  String get taskNoProject => t('未分类', 'Uncategorized');
+  String get taskUnscheduled => t('未排期', 'Unscheduled');
+  String attachmentCountLabel(int n) => t('图片附件（$n）', 'Images ($n)');
+  String get taskTitlePlaceholder => t('未命名待办', 'Untitled task');
 
   String statusLabel(String status) => switch (status) {
         'todo' => t('待办', 'To Do'),
@@ -100,6 +112,13 @@ class AnchorStrings {
   String get preview => t('预览', 'Preview');
   String get source => t('源码', 'Source');
   String get noNotes => t('还没有随手记，点击右下角开始记录', 'No notes yet. Tap + to capture one.');
+  String get noteDetail => t('随手记详情', 'Note Details');
+  String get noteEmptyBody => t('这条随手记还没有正文，点右上角「编辑」补充。', 'No content yet. Tap Edit at top right to add text.');
+  String get deleteNoteConfirmTitle => t('删除这条随手记？', 'Delete this note?');
+  String get deleteNoteConfirmMsg => t(
+        '删除采用软删除：本地立即隐藏并随下次同步通知 PC 端，3 天后彻底清理。',
+        'Soft delete: hidden locally now, desktop notified on next sync, purged after 3 days.',
+      );
 
   // Schedule
   String get weekView => t('周历', 'Week');

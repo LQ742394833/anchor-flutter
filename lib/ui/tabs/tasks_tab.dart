@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:anchor_mobile/domain/date.dart';
 import 'package:anchor_mobile/domain/lunar.dart';
+import 'package:anchor_mobile/domain/task_content.dart';
 import 'package:anchor_mobile/domain/types.dart';
 import 'package:anchor_mobile/l10n/strings.dart';
 import 'package:anchor_mobile/store/workbench_notifier.dart';
@@ -648,6 +649,8 @@ class _TaskRowCard extends StatelessWidget {
     final t = context.tokens;
     final pColor = prioColor(task.prio, t);
     final isOverdue = !task.done && task.due.isNotEmpty && task.due.compareTo(today) < 0;
+    // 正文摘要：首行与标题重复时自动跳过，空串则不渲染副标题行
+    final secondary = taskSecondaryPreview(title: task.title, note: task.note);
 
     return InkWell(
       borderRadius: BorderRadius.circular(14),
@@ -720,6 +723,19 @@ class _TaskRowCard extends StatelessWidget {
                       ],
                     ],
                   ),
+                  if (secondary.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      secondary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: task.done ? t.text4 : t.text3,
+                        fontSize: 12.5,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 6),
                   Wrap(
                     spacing: 6,
