@@ -140,6 +140,8 @@ class _DocReaderPageState extends ConsumerState<DocReaderPage> {
       backgroundColor: t.canvas,
       appBar: AppBar(
         automaticallyImplyLeading: false,
+        // v1.9.7：标题与副标题横向居中（两侧按钮宽度不对称时不再偏左）
+        centerTitle: true,
         leadingWidth: 60,
         leading: Padding(
           padding: const EdgeInsets.only(left: 12),
@@ -152,9 +154,14 @@ class _DocReaderPageState extends ConsumerState<DocReaderPage> {
           ),
         ),
         title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Text(title, style: TextStyle(color: t.text1, fontSize: 16, fontWeight: FontWeight.w700)),
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: t.text1, fontSize: 16, fontWeight: FontWeight.w700),
+            ),
             Text(
               _isPdf
                   ? widget.relPath
@@ -162,6 +169,7 @@ class _DocReaderPageState extends ConsumerState<DocReaderPage> {
                       '${widget.relPath} · $charCount 字 · 约 $readMins 分钟',
                       '${widget.relPath} · $charCount chars · ~$readMins min read',
                     ),
+              textAlign: TextAlign.center,
               style: TextStyle(color: t.text3, fontSize: 11),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,

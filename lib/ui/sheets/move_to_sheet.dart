@@ -39,44 +39,32 @@ class _MoveToSheetState extends ConsumerState<MoveToSheet> {
         .toList()
       ..sort();
 
-    // 全屏页（v1.9.6）：去掉原先写死的 65% 高度，改为占满整页
+    // 全屏页（v1.9.6）：去掉原先写死的 65% 高度，改为占满整页。
+    // v1.9.7：顶栏改用 AnchorPageHeader 固定居中，标题不再被右侧「确认」按钮挤偏
     return AnchorPageScaffold(
       child: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 16, 10),
-            child: Row(
-              children: [
-                AnchorSquareIconButton(
-                  icon: LucideIcons.x,
-                  tooltip: s.close,
-                  onTap: () => Navigator.of(context).pop(),
-                ),
-                const SizedBox(width: 8),
-                Icon(LucideIcons.folderInput, size: 19, color: t.accent),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    s.t('移动到…', 'Move to…'),
-                    style: TextStyle(color: t.text1, fontSize: 17, fontWeight: FontWeight.w700),
-                  ),
-                ),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: t.accent,
-                    foregroundColor: t.accentInk,
-                  ),
-                  onPressed: _selectedDir == currentDir
-                      ? null
-                      : () async {
-                          await ref
-                              .read(workbenchProvider.notifier)
-                              .moveDoc(widget.sourceRelPath, _selectedDir);
-                          if (context.mounted) Navigator.of(context).pop();
-                        },
-                  child: Text(s.confirm),
-                ),
-              ],
+          AnchorPageHeader(
+            leading: AnchorSquareIconButton(
+              icon: LucideIcons.x,
+              tooltip: s.close,
+              onTap: () => Navigator.of(context).pop(),
+            ),
+            title: s.t('移动到…', 'Move to…'),
+            trailing: FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: t.accent,
+                foregroundColor: t.accentInk,
+              ),
+              onPressed: _selectedDir == currentDir
+                  ? null
+                  : () async {
+                      await ref
+                          .read(workbenchProvider.notifier)
+                          .moveDoc(widget.sourceRelPath, _selectedDir);
+                      if (context.mounted) Navigator.of(context).pop();
+                    },
+              child: Text(s.confirm),
             ),
           ),
           Expanded(

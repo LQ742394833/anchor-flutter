@@ -79,6 +79,7 @@ const COLOR_TOKEN_FIELDS = [
   ['statusOrangeSoft', '--status-orange-soft'],
   ['statusGreen', '--status-green'],
   ['statusGreenSoft', '--status-green-soft'],
+  ['statusGreenInk', '--status-green-ink'],
   ['statusSky', '--status-sky'],
   ['statusSkySoft', '--status-sky-soft'],
   ['statusGray', '--status-gray'],

@@ -184,6 +184,31 @@ void main() {
 
       expect(tasksForDate([multi, unsched], '2026-12-25').map((t) => t.id), ['m1']);
       expect(unscheduledTasks([multi, unsched]).map((t) => t.id), ['u1']);
+
+      // 日历格子计数（v1.9.7 状态点）：跨天覆盖中间日、完成/未完成分别计数
+      final doneOne = Task(
+        id: 'd1',
+        title: 'Done',
+        due: '2026-12-25',
+        done: true,
+        createdAt: 1,
+        updatedAt: 1,
+      );
+      final pendingOne = Task(
+        id: 'p1',
+        title: 'Pending',
+        due: '2026-12-25',
+        createdAt: 1,
+        updatedAt: 1,
+      );
+      final counts = countTasksByDates(
+        [multi, doneOne, pendingOne],
+        ['2026-12-24', '2026-12-25', '2026-12-26'],
+      );
+      // 24 日只有跨天任务（未完成）→ 红点；25 日含跨天+完成+未完成 → 红点；26 日仅跨天（未完成）
+      expect(counts['2026-12-24'], (total: 1, done: 0));
+      expect(counts['2026-12-25'], (total: 3, done: 1));
+      expect(counts['2026-12-26'], (total: 1, done: 0));
     });
   });
 

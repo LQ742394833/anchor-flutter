@@ -195,60 +195,62 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
             ? s.editTask
             : s.taskDetail;
 
-    // 全屏页（v1.9.6）：由 AnchorPageScaffold 提供画布底色与安全区
+    // 全屏页（v1.9.6）：由 AnchorPageScaffold 提供画布底色与安全区。
+    // v1.9.7：顶栏改用 AnchorPageHeader 并固定在滚动区外（标题严格居中，不随正文滚走）
     return AnchorPageScaffold(
-      child: SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(20, 4, 20, 22 + bottomInset),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              AnchorSquareIconButton(
-                icon: LucideIcons.x,
-                tooltip: s.close,
-                onTap: () => Navigator.of(context).pop(),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                title,
-                style: TextStyle(color: t.text1, fontSize: 17, fontWeight: FontWeight.w700),
-              ),
-              const Spacer(),
-              if (widget.initialTask != null)
-                IconButton(
-                  icon: Icon(LucideIcons.trash2, size: 18, color: t.statusRed),
-                  tooltip: s.delete,
-                  onPressed: () => _confirmDelete(s),
-                ),
-              if (!_editing)
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: t.accent,
-                    foregroundColor: t.accentInk,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
+          AnchorPageHeader(
+            leading: AnchorSquareIconButton(
+              icon: LucideIcons.x,
+              tooltip: s.close,
+              onTap: () => Navigator.of(context).pop(),
+            ),
+            title: title,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (widget.initialTask != null)
+                  IconButton(
+                    icon: Icon(LucideIcons.trash2, size: 18, color: t.statusRed),
+                    tooltip: s.delete,
+                    onPressed: () => _confirmDelete(s),
                   ),
-                  onPressed: () {
-                    HapticTap.tap();
-                    setState(() => _editing = true);
-                  },
-                  icon: const Icon(LucideIcons.pencil, size: 15),
-                  label: Text(s.edit),
-                )
-              else
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: t.accent,
-                    foregroundColor: t.accentInk,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                if (!_editing)
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: t.accent,
+                      foregroundColor: t.accentInk,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                    ),
+                    onPressed: () {
+                      HapticTap.tap();
+                      setState(() => _editing = true);
+                    },
+                    icon: const Icon(LucideIcons.pencil, size: 15),
+                    label: Text(s.edit),
+                  )
+                else
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: t.accent,
+                      foregroundColor: t.accentInk,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    onPressed: _save,
+                    child: Text(s.save),
                   ),
-                  onPressed: _save,
-                  child: Text(s.save),
-                ),
-            ],
+              ],
+            ),
           ),
-          const SizedBox(height: 12),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(20, 8, 20, 22 + bottomInset),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
 
           // 已有待办默认只读预览：Markdown 正式渲染，不出现任何源码输入框
           if (!_editing)
@@ -424,8 +426,11 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
               ],
             ),
           ],
+                ],
+              ),
+            ),
+          ),
         ],
-      ),
       ),
     );
   }

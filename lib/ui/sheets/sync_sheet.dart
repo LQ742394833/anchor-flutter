@@ -122,32 +122,32 @@ class _SyncSheetState extends ConsumerState<SyncSheet> {
         ? DateTime.fromMillisecondsSinceEpoch(lastSync).toLocal().toString().substring(0, 19)
         : s.syncUnsynced;
 
-    // 全屏页（v1.9.6）：由 AnchorPageScaffold 提供画布底色与安全区
+    // 全屏页（v1.9.6）：由 AnchorPageScaffold 提供画布底色与安全区。
+    // v1.9.7：顶栏改用 AnchorPageHeader 并固定在滚动区外；上次同步时间放到正文首行，
+    // 避免右侧长文本把居中标题挤偏、也避免随正文滚走后看不到
     return AnchorPageScaffold(
-      child: SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(20, 6, 20, 24 + bottomInset),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              AnchorSquareIconButton(
-                icon: LucideIcons.x,
-                tooltip: s.close,
-                onTap: () => Navigator.of(context).pop(),
-              ),
-              const SizedBox(width: 8),
-              Icon(LucideIcons.gitBranch, size: 20, color: t.accent),
-              const SizedBox(width: 8),
-              Text(
-                s.syncTitle,
-                style: TextStyle(color: t.text1, fontSize: 17, fontWeight: FontWeight.w700),
-              ),
-              const Spacer(),
-              Text(lastSyncText, style: TextStyle(color: t.text3, fontSize: 12)),
-            ],
+          AnchorPageHeader(
+            leading: AnchorSquareIconButton(
+              icon: LucideIcons.x,
+              tooltip: s.close,
+              onTap: () => Navigator.of(context).pop(),
+            ),
+            title: s.syncTitle,
           ),
-          const SizedBox(height: 16),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(20, 8, 20, 24 + bottomInset),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    '${s.t('上次同步', 'Last sync')} · $lastSyncText',
+                    style: TextStyle(color: t.text3, fontSize: 12),
+                  ),
+                  const SizedBox(height: 12),
 
           // Provider selector
           Text(s.syncProvider, style: TextStyle(color: t.text2, fontSize: 12.5, fontWeight: FontWeight.w600)),
@@ -344,8 +344,11 @@ class _SyncSheetState extends ConsumerState<SyncSheet> {
             icon: const Icon(LucideIcons.trash2, size: 16),
             label: Text(s.syncClearLocal),
           ),
+                ],
+              ),
+            ),
+          ),
         ],
-      ),
       ),
     );
   }

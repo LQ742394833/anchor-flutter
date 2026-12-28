@@ -191,51 +191,179 @@ class _AnchorInputPageState extends State<AnchorInputPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-            child: Row(
-              children: [
-                AnchorSquareIconButton(
-                  icon: LucideIcons.x,
-                  tooltip: s.close,
-                  onTap: () => Navigator.of(context).pop(),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    widget.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: t.text1, fontSize: 17, fontWeight: FontWeight.w700),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: t.accent,
-                    foregroundColor: t.accentInk,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                  onPressed: _submit,
-                  child: Text(label),
-                ),
-              ],
+          AnchorPageHeader(
+            leading: AnchorSquareIconButton(
+              icon: LucideIcons.x,
+              tooltip: s.close,
+              onTap: () => Navigator.of(context).pop(),
+            ),
+            title: widget.title,
+            trailing: FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: t.accent,
+                foregroundColor: t.accentInk,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              onPressed: _submit,
+              child: Text(label),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-            child: TextField(
-              controller: _ctrl,
-              autofocus: true,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _submit(),
-              decoration: InputDecoration(hintText: widget.hintText),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(20, 8, 20, 20),
+              child: TextField(
+                controller: _ctrl,
+                autofocus: true,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _submit(),
+                decoration: InputDecoration(hintText: widget.hintText),
+              ),
             ),
           ),
         ],
       ),
     );
   }
+}
+
+/// 全屏页面统一顶栏：左侧返回/关闭，中间标题，右侧动作按钮。
+///
+/// 居中口径（v1.9.7，对齐 PWA `SheetHeader` 三列网格）：
+/// - 左右按钮组宽度不对称时标题仍严格位于屏幕中线（两侧平分剩余空间）；
+/// - 标题过长时只压缩标题列并在两侧按钮之间单行省略，按钮永不被挤压或遮挡；
+/// - 固定高度 [height]，页面内容区独立滚动，不随正文滚走。
+///
+/// 协作对象：待办/随手记详情、同步设置、回收站、移动到、知识库输入页（[AnchorInputPage]）。
+class AnchorPageHeader extends StatelessWidget {
+  const AnchorPageHeader({
+    super.key,
+    this.leading,
+    required this.title,
+    this.trailing,
+    this.titleStyle,
+    this.height = 52,
+  });
+
+  final Widget? leading;
+  final String title;
+  final Widget? trailing;
+
+  /// 标题样式覆盖：默认 17 / w700 / `t.text1`
+  final TextStyle? titleStyle;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final style = titleStyle ??
+        TextStyle(color: t.text1, fontSize: 17, fontWeight: FontWeight.w700);
+    // 标题自然宽度（不换行、不截断），供布局代理判断「居中」还是「压缩省略」
+    final painter = TextPainter(
+      text: TextSpan(text: title, style: style),
+      maxLines: 1,
+      textDirection: Directionality.of(context),
+    )..layout();
+    final double naturalTitleWidth = painter.width;
+    painter.dispose();
+    return SizedBox(
+      height: height,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: CustomMultiChildLayout(
+          delegate: _AnchorPageHeaderLayout(
+            gap: 8,
+            naturalTitleWidth: naturalTitleWidth,
+          ),
+          children: [
+            LayoutId(
+              id: _HeaderSlot.leading,
+              child: leading ?? const SizedBox.shrink(),
+            ),
+            LayoutId(
+              id: _HeaderSlot.title,
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: style,
+              ),
+            ),
+            LayoutId(
+              id: _HeaderSlot.trailing,
+              child: trailing ?? const SizedBox.shrink(),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+enum _HeaderSlot { leading, title, trailing }
+
+/// 三列布局：左右列平分剩余空间 → 标题列居中；空间不足时横向压缩标题列（单行省略）。
+class _AnchorPageHeaderLayout extends MultiChildLayoutDelegate {
+  _AnchorPageHeaderLayout({required this.gap, required this.naturalTitleWidth});
+
+  final double gap;
+
+  /// 标题未受约束时的自然宽度（由 [AnchorPageHeader] 用 TextPainter 量出）
+  final double naturalTitleWidth;
+
+  @override
+  void performLayout(Size size) {
+    final double maxW = size.width;
+    final Size leadingSize = layoutChild(
+      _HeaderSlot.leading,
+      BoxConstraints(maxWidth: maxW, minHeight: 0, maxHeight: size.height),
+    );
+    final Size trailingSize = layoutChild(
+      _HeaderSlot.trailing,
+      BoxConstraints(maxWidth: maxW, minHeight: 0, maxHeight: size.height),
+    );
+    final double lw = leadingSize.width;
+    final double rw = trailingSize.width;
+    final double avail = maxW - gap * 2;
+    final double sideMin = lw > rw ? lw : rw;
+    final double titleNatural = naturalTitleWidth;
+
+    final bool canCenter = avail >= titleNatural + sideMin * 2;
+    double titleX;
+    double titleW;
+    if (canCenter) {
+      // 两侧等宽 → 标题位于整个顶栏的水平中线
+      final double side = (avail - titleNatural) / 2;
+      titleW = titleNatural;
+      titleX = side + gap;
+    } else {
+      // 标题过长：两侧按自身宽度占位，标题列占满中间剩余空间
+      titleW = avail - lw - rw;
+      if (titleW < 0) titleW = 0;
+      titleX = lw + gap;
+    }
+
+    final Size titleSize = layoutChild(
+      _HeaderSlot.title,
+      BoxConstraints(minWidth: titleW, maxWidth: titleW, maxHeight: size.height),
+    );
+    final double titleY = (size.height - titleSize.height) / 2;
+
+    positionChild(
+      _HeaderSlot.leading,
+      Offset(0, (size.height - leadingSize.height) / 2),
+    );
+    positionChild(_HeaderSlot.title, Offset(titleX, titleY));
+    positionChild(
+      _HeaderSlot.trailing,
+      Offset(maxW - trailingSize.width, (size.height - trailingSize.height) / 2),
+    );
+  }
+
+  @override
+  bool shouldRelayout(_AnchorPageHeaderLayout oldDelegate) =>
+      oldDelegate.gap != gap ||
+      oldDelegate.naturalTitleWidth != naturalTitleWidth;
 }
 
 /// 全屏二级页面外壳：统一画布底色 + 安全区。

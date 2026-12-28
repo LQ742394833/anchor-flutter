@@ -21,29 +21,20 @@ class TrashSheet extends ConsumerWidget {
     final deletedNotes = state.workspace.notes.where((e) => !e.isActive).toList();
     final total = deletedTasks.length + deletedNotes.length;
 
-    // 全屏页（v1.9.6）：去掉原先写死的 72% 高度，改为占满整页
+    // 全屏页（v1.9.6）：去掉原先写死的 72% 高度，改为占满整页。
+    // v1.9.7：顶栏改用 AnchorPageHeader 固定居中，标题不再被右上角「清空」按钮挤偏
     return AnchorPageScaffold(
       child: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 14, 10),
-            child: Row(
-              children: [
-                AnchorSquareIconButton(
-                  icon: LucideIcons.x,
-                  tooltip: s.close,
-                  onTap: () => Navigator.of(context).pop(),
-                ),
-                const SizedBox(width: 8),
-                Icon(LucideIcons.trash2, size: 19, color: t.statusRed),
-                const SizedBox(width: 8),
-                Text(
-                  s.t('回收站（$total）', 'Trash ($total)'),
-                  style: TextStyle(color: t.text1, fontSize: 17, fontWeight: FontWeight.w700),
-                ),
-                const Spacer(),
-                if (total > 0)
-                  TextButton(
+          AnchorPageHeader(
+            leading: AnchorSquareIconButton(
+              icon: LucideIcons.x,
+              tooltip: s.close,
+              onTap: () => Navigator.of(context).pop(),
+            ),
+            title: s.t('回收站（$total）', 'Trash ($total)'),
+            trailing: total > 0
+                ? TextButton(
                     onPressed: () async {
                       final ok = await showAnchorConfirm(
                         context: context,
@@ -56,9 +47,8 @@ class TrashSheet extends ConsumerWidget {
                       if (ok) await notifier.emptyTrash();
                     },
                     child: Text(s.t('清空', 'Empty'), style: TextStyle(color: t.statusRed)),
-                  ),
-              ],
-            ),
+                  )
+                : null,
           ),
           Expanded(
             child: total == 0

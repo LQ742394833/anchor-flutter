@@ -151,16 +151,23 @@ class _ScheduleTabState extends ConsumerState<ScheduleTab> {
               final stat = counts[d];
               final dayNum = d.substring(8);
 
+              // 日历格子状态点（v1.9.7）：有未完成 → 红点；全部完成 → 绿点；无任务 → 不画点。
+              // 当天：日期数字用绿色圆底 + 反白字（与 PWA 一致）；选中格用细描边 + 淡底表达。
+              final bool allDone = stat != null && stat.done == stat.total;
+              final Color? dotColor = stat == null
+                  ? null
+                  : (allDone ? t.statusGreen : t.statusRed);
               return InkWell(
                 borderRadius: BorderRadius.circular(10),
                 onTap: () => setState(() => _selectedDate = d),
                 child: Container(
                   margin: const EdgeInsets.all(1),
                   decoration: BoxDecoration(
-                    color: isSelected
-                        ? t.accent
-                        : (isToday ? t.accentSoft : Colors.transparent),
+                    color: isSelected ? t.sel : Colors.transparent,
                     borderRadius: BorderRadius.circular(9),
+                    border: isSelected
+                        ? Border.all(color: t.accent, width: 1)
+                        : (isToday ? Border.all(color: t.statusGreen, width: 1) : null),
                   ),
                   // 格子压矮后用 FittedBox 兜底：极端小屏/大字号下自动等比缩小，不溢出
                   child: Center(
@@ -169,15 +176,26 @@ class _ScheduleTabState extends ConsumerState<ScheduleTab> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            dayNum.startsWith('0') ? dayNum.substring(1) : dayNum,
-                            style: TextStyle(
-                              color: isSelected
-                                  ? t.accentInk
-                                  : (inMonth ? t.text1 : t.text4),
-                              fontSize: 13,
-                              height: 1.15,
-                              fontWeight: (isSelected || isToday) ? FontWeight.w700 : FontWeight.w500,
+                          Container(
+                            width: 22,
+                            height: 22,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: isToday ? t.statusGreen : Colors.transparent,
+                            ),
+                            child: Text(
+                              dayNum.startsWith('0') ? dayNum.substring(1) : dayNum,
+                              style: TextStyle(
+                                color: isToday
+                                    ? t.statusGreenInk
+                                    : (isSelected
+                                        ? t.accent
+                                        : (inMonth ? t.text1 : t.text4)),
+                                fontSize: 13,
+                                height: 1.15,
+                                fontWeight: (isSelected || isToday) ? FontWeight.w700 : FontWeight.w500,
+                              ),
                             ),
                           ),
                           if (state.uiPrefs.lang == 'zh' && lunar != null)
@@ -186,23 +204,23 @@ class _ScheduleTabState extends ConsumerState<ScheduleTab> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: isSelected
-                                    ? t.accentInk.withValues(alpha: 0.85)
-                                    : (inMonth ? t.text3 : t.text4),
+                                color: isToday
+                                    ? t.statusGreen
+                                    : (isSelected
+                                        ? t.accent
+                                        : (inMonth ? t.text3 : t.text4)),
                                 fontSize: 9,
                                 height: 1.15,
                               ),
                             ),
-                          if (stat != null) ...[
+                          if (dotColor != null) ...[
                             const SizedBox(height: 2),
                             Container(
-                              width: 4,
-                              height: 4,
+                              width: 5,
+                              height: 5,
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                color: isSelected
-                                    ? t.accentInk
-                                    : (stat.done == stat.total ? t.statusGreen : t.accent),
+                                color: dotColor,
                               ),
                             ),
                           ],
