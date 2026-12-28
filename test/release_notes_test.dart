@@ -12,14 +12,14 @@ void main() {
       expect(body, isNotEmpty);
       expect(body.length, lessThanOrEqualTo(kMaxReleaseNotesChars));
       expect(body.length, lessThan(500), reason: 'v1.9.3 升级弹框按 500 字截断');
-      expect(body.length, lessThan(400), reason: 'v1.9.4 更新卡按 400 字截断');
+      expect(body.length, lessThanOrEqualTo(400), reason: 'v1.9.4 更新卡在 >400 时才截断');
       for (final bad in ['http', '.apk', 'SHA-256', 'sha256', '国内镜像', '直连']) {
         expect(body.contains(bad), isFalse, reason: '正文不应包含 $bad');
       }
       expect(body, contains('- 【修复】'));
       expect(body, contains('- 【新增】'));
       expect(body, contains('- 【优化】'));
-      expect(body, isNot(contains('版本号统一为')), reason: '版本号统一类凑数条目被省略');
+      expect(body, contains('【优化】与 PWA 版本号统一为 1.9.5'), reason: '版本号统一条目保留在正文中');
     });
 
     test('超长时按整条裁剪并追加收尾条目', () {
@@ -56,7 +56,7 @@ void main() {
       final entry = getChangelogByVersion('1.9.5')!;
       final generated = renderReleaseNotes(entry);
       final parsed = updateHighlights('9.9.9', generated);
-      final builtin = entry.items.where((it) => !it.text.startsWith('与 PWA 移动端版本号统一')).toList();
+      final builtin = entry.items;
       expect(parsed.length, builtin.length);
       for (var i = 0; i < parsed.length; i++) {
         expect(parsed[i].type, builtin[i].type);

@@ -46,7 +46,7 @@ D:\Java\jdk-21\bin\keytool.exe -genkey -v `
 **两步都做、但失败不阻断发版**（`continue-on-error: true`）：
 
 1. **元数据 + 版本变更正文**：按 tag 查/建 Gitee Release，正文与 GitHub Release 同源，由
-   `dart run tools/release_notes.dart v<ver>` 从 `lib/domain/changelog.dart` 生成（`- 【修复】…` / `- 【新增】…` / `- 【优化】…`，≤380 字）；GitHub Release 直接 `body_path: release-notes.md` 并关闭 `generate_release_notes`。
+   `dart run tools/release_notes.dart v<ver>` 从 `lib/domain/changelog.dart` 生成（`- 【修复】…` / `- 【新增】…` / `- 【优化】…`，≤400 字）；GitHub Release 直接 `body_path: release-notes.md` 并关闭 `generate_release_notes`。
 
    ```text
    - 【修复】关于页更新卡改为显示本版本的逐条变更内容，不再展示 APK 下载链接与校验信息

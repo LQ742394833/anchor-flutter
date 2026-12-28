@@ -59,7 +59,7 @@ const List<ChangelogEntry> kChangelog = <ChangelogEntry>[
       ChangelogItem(type: 'fix', text: '修复存储空间页「Anchor 已用」始终显示 0 B 的问题（软链目录被误跳过导致缓存与数据文件全部漏算）'),
       ChangelogItem(type: 'feat', text: '首次启动新增品牌过渡页（图标 + 应用名 + 加载提示），并默认进入「待办」页签，消除底部菜单栏从日程滑到知识库的跳变'),
       ChangelogItem(type: 'opt', text: '知识星球顶栏改版对齐 PWA：贴顶全宽玻璃条 + 星球徽章 + 标题与「N 星球 · M 航线 · K 篇待扫描」副标题 + 关闭按钮，第二行常驻搜索框与 5 个功能按钮'),
-      ChangelogItem(type: 'opt', text: '与 PWA 移动端版本号统一为 1.9.5'),
+      ChangelogItem(type: 'opt', text: '与 PWA 版本号统一为 1.9.5'),
     ],
   ),
   ChangelogEntry(
