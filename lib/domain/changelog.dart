@@ -77,6 +77,20 @@ String changelogTypeLabel(String type, String lang) =>
 /// 更新日志（按版本倒序，首项为当前版本）。
 const List<ChangelogEntry> kChangelog = <ChangelogEntry>[
   ChangelogEntry(
+    version: '1.9.7',
+    date: '2026-12-28',
+    title: '标题栏严格居中 + 长正文卡片完整展示 + 日历红绿状态点与当天绿底',
+    titleEn: 'Strictly centered page titles + long content cards no longer clipped + red/green calendar status dots with today green circle',
+    items: <ChangelogItem>[
+      ChangelogItem(type: 'fix', text: '修复全屏页面标题栏没有居中、左右按钮宽度不等时标题被带偏的问题：统一改为 AnchorPageHeader，标题严格居中于屏幕中线，过长时单行省略且不遮挡两侧按钮', textEn: 'Fix page titles not centered and shifting when left/right actions differ in width: all full-screen pages now use AnchorPageHeader so the title is centered on the screen midline and ellipsizes instead of covering buttons'),
+      ChangelogItem(type: 'fix', text: '修复待办、随手记、文档预览的长正文卡片被压缩、内容溢出遮挡下方「图片附件」等区块的问题：正文卡片按内容完整展示', textEn: 'Fix long content cards in task, note and document pages being shrunk and overflowing over the attachments block below: content cards now grow to fit their content'),
+      ChangelogItem(type: 'feat', text: '日程日历状态点改为红绿双色：有待办未完成显示红点，全部完成显示绿点，当天没有任务则不显示圆点；跨天任务覆盖中间每一天', textEn: 'Calendar status dots are now red/green: red if a day has unfinished tasks, green if all done, nothing if no tasks; multi-day tasks mark every day in between'),
+      ChangelogItem(type: 'feat', text: '日程日历中「今天」的日期数字改为绿色圆底 + 反白字，同时当天格子带一圈淡绿描边，一眼可辨', textEn: 'Today\'s date number now sits on a green circle with high-contrast text, and the day cell gets a soft green border'),
+      ChangelogItem(type: 'opt', text: '同步设置页的「上次同步时间」由顶栏右侧移入正文首行，避免两侧按钮不对称挤压标题', textEn: 'Move "Last sync" from the Sync header into the first line of content so asymmetric actions no longer squeeze the title'),
+      ChangelogItem(type: 'opt', text: '与 PWA 版本号统一为 1.9.7', textEn: 'Aligned version number with PWA at 1.9.7'),
+    ],
+  ),
+  ChangelogEntry(
     version: '1.9.6',
     date: '2026-12-28',
     title: '内容型弹层改全屏页 + 页面转场动画 + 全量中英双语',
