@@ -2,6 +2,31 @@ import 'package:anchor_mobile/domain/docs.dart';
 
 const String kDocDirPlaceholderName = '.keep';
 
+/// 空目录占位文件的远端内容。
+/// Gitee contents API 拒绝空 content（400 `{"messages":["content is empty"]}`），
+/// 占位文件必须写入单个换行符，否则补建目录的远端写入必然失败。
+const String kDocDirPlaceholderContent = '\n';
+
+/// 计算推送到远端时应写入的文档正文：空正文改写为单个换行，避免 Gitee 拒绝空内容。
+String remoteDocContent(String content) =>
+    content.isEmpty ? kDocDirPlaceholderContent : content;
+
+/// 新建目录时需写入远端的 `.keep` 占位文件路径（`docs/<dir>/.keep`），按目录层级由外到内排序。
+/// 远端仓库无法存放空目录，必须靠占位文件让目录在远端树里存活。
+List<String> buildFolderPlaceholderPaths(Iterable<String> missingDirs) {
+  final normed = missingDirs
+      .map(normalizeDocRelPath)
+      .where((d) => d.isNotEmpty)
+      .toSet()
+      .toList()
+    ..sort((a, b) {
+      final da = '/'.allMatches(a).length;
+      final db = '/'.allMatches(b).length;
+      return da != db ? da.compareTo(db) : a.compareTo(b);
+    });
+  return normed.map((d) => 'docs/$d/$kDocDirPlaceholderName').toList();
+}
+
 String formatConflictStamp([DateTime? now]) {
   final d = now ?? DateTime.now();
   String p2(int n) => n.toString().padLeft(2, '0');

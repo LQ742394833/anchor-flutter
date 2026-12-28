@@ -30,6 +30,11 @@ final localStorageProvider = Provider<LocalFileStorageAdapter>(
 
 final prefsStoreProvider = Provider<PrefsStore>((_) => PrefsStore());
 
+/// 远端客户端工厂（默认按同步配置创建）。测试用 override 注入假客户端，避免真实网络请求。
+final remoteClientProvider = Provider<RemoteClient Function(SyncConfig)>(
+  (_) => createRemoteClient,
+);
+
 final workbenchProvider =
     NotifierProvider<WorkbenchNotifier, WorkbenchState>(WorkbenchNotifier.new);
 
@@ -42,6 +47,7 @@ class WorkbenchNotifier extends Notifier<WorkbenchState> {
 
   LocalFileStorageAdapter get _storage => ref.read(localStorageProvider);
   PrefsStore get _prefs => ref.read(prefsStoreProvider);
+  RemoteClient Function(SyncConfig) get _createClient => ref.read(remoteClientProvider);
   AnchorStrings get _s => AnchorStrings(state.uiPrefs.lang);
 
   @override
@@ -1198,13 +1204,68 @@ class WorkbenchNotifier extends Notifier<WorkbenchState> {
   Future<void> createFolder(String relPath) async {
     final norm = normalizeDocRelPath(relPath);
     if (norm.isEmpty) return;
-    final tree = List<DocEntry>.from(state.docsTree);
+    // 已存在的同名目录直接提示，避免重复写入占位文件
+    if (state.docsTree.any((e) => e.isDir && e.relPath == norm)) {
+      showToast(_s.t('目录已存在：$norm', 'Folder already exists: $norm'), isError: true);
+      return;
+    }
+
+    // 缺逐级补建的目录节点（含父级），仅补齐尚未存在于本地的那些
+    final missingDirs = <String>[];
     var cur = norm;
     while (cur.isNotEmpty) {
-      if (!tree.any((e) => e.relPath == cur)) {
-        tree.add(DocEntry(relPath: cur, name: getBaseName(cur), isDir: true));
+      if (!state.docsTree.any((e) => e.isDir && e.relPath == cur)) {
+        missingDirs.add(cur);
       }
       cur = getParentRelPath(cur);
+    }
+
+    // 空目录在 Git 仓库里无法直接创建：必须向远端写入 `.keep` 占位文件，
+    // 否则下一次同步用远端树重建目录索引时，该目录会直接消失。
+    // v1.9.8：占位内容用换行符，Gitee 拒绝空 content（400 content is empty）。
+    final placeholderPaths = buildFolderPlaceholderPaths(missingDirs);
+    if (state.syncConfig.isConfigured) {
+      try {
+        final client = _createClient(state.syncConfig);
+        final branch = state.syncConfig.branch.trim().isEmpty
+            ? 'main'
+            : state.syncConfig.branch.trim();
+        for (var i = 0; i < placeholderPaths.length; i++) {
+          final repoPath = placeholderPaths[i];
+          // 仅最末级（用户新建的那个目录）用新目录名，父级补建沿用各自名称
+          final dirName = repoPath.substring('docs/'.length, repoPath.length - '/$kDocDirPlaceholderName'.length);
+          await client.putFile(
+            repoPath,
+            kDocDirPlaceholderContent,
+            RemoteWriteOptions(
+              branch: branch,
+              message: 'sync(anchor-mobile): create dir $dirName',
+              sha: null,
+            ),
+          );
+        }
+      } catch (err) {
+        showToast(
+          _s.t(
+            '新建目录失败：${err is SyncError ? err.message : err}',
+            'Create folder failed: ${err is SyncError ? err.message : err}',
+          ),
+          isError: true,
+        );
+        return;
+      }
+    } else {
+      // 未配置同步时不允许建空目录：否则目录只存在于本地，无法出现在远端仓库
+      showToast(
+        _s.t('请先配置同步后再新建目录', 'Configure sync before creating folders'),
+        isError: true,
+      );
+      return;
+    }
+
+    final tree = List<DocEntry>.from(state.docsTree);
+    for (final dir in missingDirs) {
+      tree.add(DocEntry(relPath: dir, name: getBaseName(dir), isDir: true));
     }
     state = state.copyWith(docsTree: tree);
     await _storage.saveDocsTree(tree);

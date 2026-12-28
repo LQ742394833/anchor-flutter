@@ -382,7 +382,7 @@ Future<SyncRunResult> _attemptSync({
       if (remoteSha == null) {
         final w = await client.putFile(
           'docs/$rel',
-          cached.content,
+          remoteDocContent(cached.content),
           RemoteWriteOptions(branch: branch, message: message, sha: null),
         );
         pushed.add('docs/$rel');
@@ -393,7 +393,7 @@ Future<SyncRunResult> _attemptSync({
       } else if (cached.baseSha == remoteSha) {
         final w = await client.putFile(
           'docs/$rel',
-          cached.content,
+          remoteDocContent(cached.content),
           RemoteWriteOptions(branch: branch, message: message, sha: remoteSha),
         );
         pushed.add('docs/$rel');
@@ -410,7 +410,7 @@ Future<SyncRunResult> _attemptSync({
         );
         final w = await client.putFile(
           'docs/$conflictRel',
-          cached.content,
+          remoteDocContent(cached.content),
           RemoteWriteOptions(branch: branch, message: message, sha: null),
         );
         conflicts.add(conflictRel);

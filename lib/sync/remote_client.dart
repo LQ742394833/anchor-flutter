@@ -73,6 +73,13 @@ String _extractMessage(dynamic data, String fallback) {
   if (data is Map) {
     final msg = data['message'] ?? data['error'];
     if (msg is String && msg.trim().isNotEmpty) return msg.trim();
+    // Gitee 校验类错误返回 `{"messages":["content is empty"]}`，取首条非空说明
+    final list = data['messages'];
+    if (list is List) {
+      for (final item in list) {
+        if (item is String && item.trim().isNotEmpty) return item.trim();
+      }
+    }
   }
   if (data is String && data.trim().isNotEmpty) {
     return data.trim().length > 200 ? data.trim().substring(0, 200) : data.trim();
