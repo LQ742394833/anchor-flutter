@@ -77,6 +77,19 @@ String changelogTypeLabel(String type, String lang) =>
 /// 更新日志（按版本倒序，首项为当前版本）。
 const List<ChangelogEntry> kChangelog = <ChangelogEntry>[
   ChangelogEntry(
+    version: '1.9.6',
+    date: '2026-12-28',
+    title: '内容型弹层改全屏页 + 页面转场动画 + 全量中英双语',
+    titleEn: 'Content sheets become full-screen pages + page transitions + full English support',
+    items: <ChangelogItem>[
+      ChangelogItem(type: 'feat', text: '待办、随手记、同步设置、回收站、搜索、移动到、文档阅读、知识星球与设置各二级页全部改为全屏页面：右滑入场 + 底层视差 + 返回键逐层返回', textEn: 'Tasks, notes, sync, trash, search, move-to, document reader, Knowledge Planet and all Settings sub-pages are now full-screen pages with a slide-in transition, parallax and layered back'),
+      ChangelogItem(type: 'feat', text: '知识库新建文档 / 新建目录 / 重命名由居中弹窗改为全屏输入页，键盘自动聚焦、确认即提交', textEn: 'New doc / new folder / rename in Docs are now full-screen input pages with auto-focus and submit on confirm'),
+      ChangelogItem(type: 'feat', text: '界面语言选择改为设置页内全屏二级页：点选即切换，按目标语言提示并返回设置主列表', textEn: 'Interface language is now a full-screen sub-page in Settings: tap to switch, toast in the target language and return to Settings'),
+      ChangelogItem(type: 'feat', text: '英文界面全面补齐：界面文案、更新日志、同步与网络错误提示、通知标题、更新器异常全部双语', textEn: 'English is now complete across the UI, changelog, sync and network errors, notification titles and updater messages'),
+      ChangelogItem(type: 'opt', text: '与 PWA 版本号统一为 1.9.6', textEn: 'Aligned version number with PWA at 1.9.6'),
+    ],
+  ),
+  ChangelogEntry(
     version: '1.9.5',
     date: '2026-12-27',
     title: '更新说明显示版本变更 + 开关触感对齐 + 存储统计修复 + 启动过渡页 + 知识星球顶栏对齐 PWA',

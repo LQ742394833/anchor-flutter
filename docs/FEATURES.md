@@ -200,7 +200,7 @@ flowchart TB
 
 ### 9.1 设置（全屏页 + iOS 分组内嵌卡片 + 二级页，v1.9.1 改为全屏）
 
-> **v1.9.6（待发布）**：内容型浮层（待办/随手记编辑、同步设置、回收站、搜索、移动到、文档阅读、知识星球、设置二级页、语言选择、知识库新建/重命名输入）全部由底部抽屉改为**全屏页面**（`AnchorPageRoute` + `showAnchorPage`：进入 340ms / 退出 300ms、曲线 `Cubic(0.32,0.76,0,1)`、新页右滑入场 + 旧页视差 -0.22、左侧投影；减动效时直接跳过动画）。`showAnchorSheet` 全项目仅剩 3 处轻量面板（快捷改期 / 知识库行操作 / 设置入口）；`AnchorInputPage` 替代知识库三个 `AlertDialog` 输入弹窗。语言选择由底部弹层改为设置页内的全屏二级页（点选即切换并回到主列表）；全量英文化：新增 `lib/l10n/app_lang.dart` 供无 `BuildContext` 的服务/同步层取语言，`kChangelog` 113 条与 16 个版本标题补 `textEn`/`titleEn`，`changelogTypeLabel(type, lang)` 双语类别标签，Markdown callout 与复制按钮、星球页、文档页、同步错误、通知标题、更新器异常全部双语。
+> **v1.9.6**：内容型浮层（待办/随手记编辑、同步设置、回收站、搜索、移动到、文档阅读、知识星球、设置二级页、语言选择、知识库新建/重命名输入）全部由底部抽屉改为**全屏页面**（`AnchorPageRoute` + `showAnchorPage`：进入 340ms / 退出 300ms、曲线 `Cubic(0.32,0.76,0,1)`、新页右滑入场 + 旧页视差 -0.22、左侧投影；减动效时直接跳过动画）。`showAnchorSheet` 全项目仅剩 3 处轻量面板（快捷改期 / 知识库行操作 / 设置入口）；`AnchorInputPage` 替代知识库三个 `AlertDialog` 输入弹窗。语言选择由底部弹层改为设置页内的全屏二级页（点选即切换并回到主列表）；全量英文化：新增 `lib/l10n/app_lang.dart` 供无 `BuildContext` 的服务/同步层取语言，`kChangelog` 113 条与 16 个版本标题补 `textEn`/`titleEn`，`changelogTypeLabel(type, lang)` 双语类别标签，Markdown callout 与复制按钮、星球页、文档页、同步错误、通知标题、更新器异常全部双语。
 >
 > **v1.9.1**：设置不再是底部抽屉（`showAnchorSheet`），改为 `Navigator.push(MaterialPageRoute)` 全屏 `Scaffold` 页：AppBar 左方形圆角关闭 / 返回按钮（`AnchorSquareIconButton`）、标题居中、内容 `ListView` 关闭滚动条与 overscroll 光晕；主列表 → 二级页仍用页内 `_page` 切换；同步设置 / 回收站抽屉浮在本页之上。
 >
