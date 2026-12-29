@@ -175,6 +175,11 @@ ReviewPeriod resolveReviewPeriod({
 bool _inRange(String ymd, ReviewPeriod p) =>
     ymd.compareTo(p.startDate) >= 0 && ymd.compareTo(p.endDate) <= 0;
 
+/// 复盘归档自动生成的文档（`复盘/` 或 `Reviews/` 前缀）不计入复盘「文档」统计，
+/// 避免归档行为本身抬高计数与明细，口径对齐 PWA `isGeneratedReviewDoc`。
+bool _isGeneratedReviewDoc(String relPath) =>
+    relPath.startsWith('复盘/') || relPath.startsWith('Reviews/');
+
 ReviewSnapshot computeReview(
   WorkspaceData data,
   ReviewPeriod period,
@@ -219,6 +224,7 @@ ReviewSnapshot computeReview(
 
   final docs = docEntries.where((d) {
     if (d.isDir || d.updatedAt <= 0) return false;
+    if (_isGeneratedReviewDoc(d.relPath)) return false;
     final ymd = formatDate(DateTime.fromMillisecondsSinceEpoch(d.updatedAt));
     return _inRange(ymd, period);
   }).toList();
