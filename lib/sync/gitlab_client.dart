@@ -231,4 +231,47 @@ class GitLabClient implements RemoteClient {
       },
     );
   }
+
+  /// 增量拉取提交及变更文件：列表接口不含 diffs，逐个提交查 /diff（分页）。
+  /// 删除的文件取 old_path，其余取 new_path，结果按时间升序返回。
+  @override
+  Future<List<RemoteCommitInfo>> getCommits(String? fromSha, String toSha) async {
+    if (toSha.isEmpty || fromSha == toSha) return const <RemoteCommitInfo>[];
+    final list = await _req(
+      'GET',
+      'projects/$_projectId/repository/commits',
+      query: {'ref_name': toSha, 'per_page': kMaxCommitDetails},
+    );
+    final raw = list is List ? list : const <dynamic>[];
+    final window = selectCommitWindow(
+      raw
+          .whereType<Map>()
+          .map((c) => (
+                sha: c['id']?.toString() ?? '',
+                timestamp: parseCommitTimestamp(c['created_at'] ?? c['committed_at']),
+              ))
+          .where((c) => c.sha.isNotEmpty)
+          .toList(),
+      fromSha,
+    );
+    final out = <RemoteCommitInfo>[];
+    for (final c in window) {
+      final files = <String>[];
+      for (var page = 1; page <= 10; page++) {
+        final diffs = await _req(
+          'GET',
+          'projects/$_projectId/repository/commits/${c.sha}/diff',
+          query: {'per_page': kGitLabTreePageSize, 'page': page},
+        );
+        final batch = diffs is List ? diffs.whereType<Map>().toList() : <Map>[];
+        for (final d in batch) {
+          final p = d['new_path']?.toString() ?? d['old_path']?.toString() ?? '';
+          if (p.isNotEmpty) files.add(p);
+        }
+        if (batch.length < kGitLabTreePageSize) break;
+      }
+      out.add(RemoteCommitInfo(sha: c.sha, timestamp: c.timestamp, files: files));
+    }
+    return out;
+  }
 }

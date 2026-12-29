@@ -229,6 +229,16 @@ ReviewSnapshot computeReview(
     return _inRange(ymd, period);
   }).toList();
 
+  // 三卡明细排序对齐 PC（anchor/src/domain/review.ts）：最近变更在前；
+  // 文档同时间戳时按路径升序兜底，保证同一提交内批量文档的展示顺序确定
+  doneTasks.sort((a, b) => (b.doneAt ?? b.updatedAt).compareTo(a.doneAt ?? a.updatedAt));
+  createdTasks.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  notes.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  docs.sort((a, b) {
+    final byTime = b.updatedAt.compareTo(a.updatedAt);
+    return byTime != 0 ? byTime : a.relPath.compareTo(b.relPath);
+  });
+
   ({String date, int count})? bestDay;
   for (final e in dayCounts.entries) {
     if (bestDay == null || e.value > bestDay.count || (e.value == bestDay.count && e.key.compareTo(bestDay.date) > 0)) {

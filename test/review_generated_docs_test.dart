@@ -73,4 +73,59 @@ void main() {
       expect(snap.personal.docsCount, 3);
     });
   });
+
+  group('复盘三卡明细排序对齐 PC', () {
+    test('文档按 updatedAt 降序，同时间戳按 relPath 升序', () {
+      final period = resolveReviewPeriod(granularity: 'week', today: today);
+      final entries = <DocEntry>[
+        doc('工作/a.md', updatedAt: inRangeTs),
+        doc('工作/c.md', updatedAt: inRangeTs + 3600000),
+        doc('工作/b.md', updatedAt: inRangeTs),
+      ];
+
+      final snap = computeReview(emptyWorkspace(), period, today, docEntries: entries);
+
+      expect(
+        snap.personal.docs.map((d) => d.relPath).toList(),
+        <String>['工作/c.md', '工作/a.md', '工作/b.md'],
+      );
+    });
+
+    test('已完成待办按 doneAt 降序，新建待办按 createdAt 降序', () {
+      final period = resolveReviewPeriod(granularity: 'week', today: today);
+      final ws = WorkspaceData(
+        meta: const Meta(lastOpenDate: today),
+        tasks: <Task>[
+          Task(
+            id: 'done-old',
+            title: '早完成',
+            createdAt: inRangeTs - 10800000,
+            updatedAt: inRangeTs,
+            done: true,
+            doneAt: inRangeTs - 3600000,
+          ),
+          Task(
+            id: 'done-new',
+            title: '晚完成',
+            createdAt: inRangeTs - 7200000,
+            updatedAt: inRangeTs,
+            done: true,
+            doneAt: inRangeTs,
+          ),
+          Task(id: 'created-old', title: '早创建', createdAt: inRangeTs - 3600000, updatedAt: inRangeTs),
+          Task(id: 'created-new', title: '晚创建', createdAt: inRangeTs, updatedAt: inRangeTs),
+        ],
+        projects: const <Project>[],
+        notes: const <Note>[],
+      );
+
+      final snap = computeReview(ws, period, today);
+
+      expect(snap.personal.doneTasks.map((t) => t.id).toList(), <String>['done-new', 'done-old']);
+      expect(
+        snap.personal.createdTasks.map((t) => t.id).toList(),
+        <String>['created-new', 'created-old', 'done-new', 'done-old'],
+      );
+    });
+  });
 }

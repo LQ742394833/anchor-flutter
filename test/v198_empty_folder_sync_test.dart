@@ -121,6 +121,10 @@ class _FakeRemoteClient implements RemoteClient {
     required String message,
     required String sha,
   }) async {}
+
+  @override
+  Future<List<RemoteCommitInfo>> getCommits(String? fromSha, String toSha) async =>
+      const <RemoteCommitInfo>[];
 }
 
 void main() {

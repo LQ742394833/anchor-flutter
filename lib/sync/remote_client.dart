@@ -30,6 +30,55 @@ class RemoteWriteOptions {
   final String? sha;
 }
 
+/// 单个提交的信息（用于还原文档最后真实修改时间，对齐 PC 本地文件 mtime）。
+class RemoteCommitInfo {
+  const RemoteCommitInfo({
+    required this.sha,
+    required this.timestamp,
+    required this.files,
+  });
+
+  final String sha;
+  /// 提交时间（Unix 毫秒，解析失败为 0）
+  final int timestamp;
+  /// 该提交变更的文件路径（仓库相对路径，如 docs/工作/日报.md）
+  final List<String> files;
+}
+
+/// 单次同步最多回溯的提交详情数（控制增量拉取的请求量）
+const int kMaxCommitDetails = 100;
+
+/// 解析 ISO-8601 提交时间为毫秒时间戳，非法值返回 0
+int parseCommitTimestamp(dynamic raw) {
+  if (raw is! String || raw.trim().isEmpty) return 0;
+  return DateTime.tryParse(raw.trim())?.millisecondsSinceEpoch ?? 0;
+}
+
+/// 从各家 commit 对象（Gitee / GitHub）中取作者或提交者的时间字符串
+String? commitDateString(dynamic commit) {
+  if (commit is! Map) return null;
+  final author = commit['author'];
+  if (author is Map && author['date'] is String) return author['date'] as String;
+  final committer = commit['committer'];
+  if (committer is Map && committer['date'] is String) return committer['date'] as String;
+  return null;
+}
+
+/// 把按时间倒序的提交列表裁成「最近 kMaxCommitDetails 个、时间升序」，
+/// 遇到 fromSha 立即停止（只取 (fromSha, toSha] 区间内的提交）。
+List<({String sha, int timestamp})> selectCommitWindow(
+  List<({String sha, int timestamp})> list,
+  String? fromSha,
+) {
+  final window = <({String sha, int timestamp})>[];
+  for (final item in list) {
+    if (fromSha != null && item.sha == fromSha) break;
+    window.add(item);
+    if (window.length >= kMaxCommitDetails) break;
+  }
+  return window.reversed.toList();
+}
+
 abstract class RemoteClient {
   Future<({String name, String sha})> getBranch(String branch);
   Future<List<RemoteTreeEntry>> getTree(String sha);
@@ -44,6 +93,8 @@ abstract class RemoteClient {
     required String message,
     required String sha,
   });
+  /// 增量拉取 (fromSha, toSha] 区间的提交及变更文件，按提交时间升序返回
+  Future<List<RemoteCommitInfo>> getCommits(String? fromSha, String toSha);
 }
 
 /// Encodes each path segment individually while keeping `/` separators (Gitee / GitHub).

@@ -236,6 +236,26 @@ Future<SyncRunResult> runSync({
   );
 }
 
+/// 从 (fromSha, toSha] 的提交历史还原「仓库路径 → 最后修改时间（毫秒）」。
+/// PC 端用本地文件 mtime 统计复盘文档，移动端无法读 mtime，只能用每次变更的 commit 时间还原；
+/// 提交按时间升序返回，后提交的覆盖先提交的。
+Future<Map<String, int>> _loadCommitFileTimes(
+  RemoteClient client,
+  String? fromSha,
+  String toSha,
+) async {
+  final times = <String, int>{};
+  if (fromSha == null || fromSha.isEmpty || fromSha == toSha) return times;
+  final commits = await client.getCommits(fromSha, toSha);
+  for (final c in commits) {
+    if (c.timestamp <= 0) continue;
+    for (final p in c.files) {
+      times[p] = c.timestamp;
+    }
+  }
+  return times;
+}
+
 Future<SyncRunResult> _attemptSync({
   required RemoteClient client,
   required String branch,
@@ -337,6 +357,9 @@ Future<SyncRunResult> _attemptSync({
   }
 
   // 5. Rebuild docs baseline & assetShas
+  // 文档变更时间：优先用 Git 提交历史还原每篇文档的真实最后修改时间（对齐 PC 端本地文件 mtime），
+  // 提交历史未覆盖到的文档退回统一 nowMs
+  final commitFileTimes = await _loadCommitFileTimes(client, prevState.lastHeadSha, branchInfo.sha);
   final nextDocsTree = buildDocsIndexFromTree(tree);
   final nextDocsBaseShas = <String, String>{};
   final nextAssetShas = <String, String>{};
@@ -355,7 +378,11 @@ Future<SyncRunResult> _attemptSync({
       nextDocsBaseShas[rel] = item.sha;
       final prevSha = prevState.docsBaseShas[rel];
       final prevTs = prevState.docUpdatedAt[rel];
-      if (prevSha == item.sha && prevTs != null) {
+      final commitTs = commitFileTimes[item.path];
+      if (commitTs != null) {
+        // 提交历史精确给出本轮增量内最后一次修改该文档的时间，权威于历史缓存与 nowMs
+        nextDocUpdatedAt[rel] = commitTs;
+      } else if (prevSha == item.sha && prevTs != null) {
         nextDocUpdatedAt[rel] = prevTs;
       } else if (prevSha != null && prevSha != item.sha) {
         nextDocUpdatedAt[rel] = nowMs;

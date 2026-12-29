@@ -14,6 +14,8 @@ class _FakeRemoteClient implements RemoteClient {
   final List<String> deletedPaths = [];
   int failPutWith409Times = 0;
   int _seq = 1;
+  /// 按时间升序的提交历史，用于验证 docUpdatedAt 还原
+  final List<RemoteCommitInfo> commits = <RemoteCommitInfo>[];
 
   String _nextSha() => 'sha_${_seq++}';
 
@@ -22,7 +24,15 @@ class _FakeRemoteClient implements RemoteClient {
   }
 
   @override
-  Future<({String name, String sha})> getBranch(String branch) async => (name: branch, sha: 'head_$_seq');
+  Future<({String name, String sha})> getBranch(String branch) async =>
+      (name: branch, sha: commits.isNotEmpty ? commits.last.sha : 'head_$_seq');
+
+  @override
+  Future<List<RemoteCommitInfo>> getCommits(String? fromSha, String toSha) async {
+    if (fromSha == null || fromSha == toSha) return const <RemoteCommitInfo>[];
+    final idx = commits.indexWhere((c) => c.sha == fromSha);
+    return commits.skip(idx < 0 ? 0 : idx + 1).toList();
+  }
 
   @override
   Future<List<RemoteTreeEntry>> getTree(String sha) async {
@@ -187,5 +197,33 @@ void main() {
     expect(remote.deletedPaths, ['docs/old.md']);
     expect(remote.files.containsKey('docs/meta.json'), isTrue);
     expect(remote.files.containsKey('stickies.json'), isTrue);
+  });
+
+  test('docUpdatedAt 从提交历史还原每篇文档的真实修改时间（对齐 PC mtime）', () async {
+    final remote = _FakeRemoteClient();
+    remote.seed('docs/a.md', '# A\n');
+    remote.seed('docs/b.md', '# B\n');
+    final tsA = DateTime(2026, 12, 25, 8, 15).millisecondsSinceEpoch;
+    final tsB = DateTime(2026, 12, 25, 9, 5).millisecondsSinceEpoch;
+    final tsC = DateTime(2026, 12, 25, 9, 20).millisecondsSinceEpoch;
+    remote.commits.add(RemoteCommitInfo(sha: 'c1', timestamp: tsA, files: const <String>['docs/a.md']));
+
+    final storage = _MemoryStorage();
+    final first = await runSync(config: cfg, storage: storage, client: remote, now: DateTime(2026, 12, 25, 10, 0));
+    expect(first.syncState.lastHeadSha, 'c1');
+    // 首次同步无历史基线，不把全库文档都算作「更新」
+    expect(first.syncState.docUpdatedAt, isEmpty);
+
+    remote.seed('docs/b.md', '# B v2\n');
+    remote.commits.add(RemoteCommitInfo(sha: 'c2', timestamp: tsB, files: const <String>['docs/b.md']));
+    final second = await runSync(config: cfg, storage: storage, client: remote, now: DateTime(2026, 12, 25, 10, 5));
+    expect(second.syncState.docUpdatedAt['a.md'], isNull);
+    expect(second.syncState.docUpdatedAt['b.md'], tsB);
+
+    remote.seed('docs/a.md', '# A v2\n');
+    remote.commits.add(RemoteCommitInfo(sha: 'c3', timestamp: tsC, files: const <String>['docs/a.md']));
+    final third = await runSync(config: cfg, storage: storage, client: remote, now: DateTime(2026, 12, 25, 10, 10));
+    expect(third.syncState.docUpdatedAt['a.md'], tsC);
+    expect(third.syncState.docUpdatedAt['b.md'], tsB);
   });
 }

@@ -148,4 +148,45 @@ class GiteeClient implements RemoteClient {
       query: {'branch': branch, 'message': message, 'sha': sha},
     );
   }
+
+  /// 增量拉取提交及变更文件：Gitee 列表接口不含 files，需逐个提交查详情。
+  /// 遇到 fromSha 即停，最多回溯 kMaxCommitDetails 个提交，结果按时间升序排列。
+  @override
+  Future<List<RemoteCommitInfo>> getCommits(String? fromSha, String toSha) async {
+    if (toSha.isEmpty || fromSha == toSha) return const <RemoteCommitInfo>[];
+    final base = 'repos/$owner/$repo';
+    final list = await _req(
+      'GET',
+      '$base/commits',
+      query: {'sha': toSha, 'per_page': kMaxCommitDetails},
+    );
+    final raw = list is List ? list : const <dynamic>[];
+    final window = selectCommitWindow(
+      raw
+          .whereType<Map>()
+          .map((c) => (
+                sha: c['sha']?.toString() ?? '',
+                timestamp: parseCommitTimestamp(commitDateString(c['commit'])),
+              ))
+          .where((c) => c.sha.isNotEmpty)
+          .toList(),
+      fromSha,
+    );
+    final out = <RemoteCommitInfo>[];
+    for (final c in window) {
+      final detail = await _req('GET', '$base/commits/${c.sha}');
+      final ts = parseCommitTimestamp(
+        detail is Map ? commitDateString(detail['commit']) : null,
+      );
+      final files = detail is Map && detail['files'] is List
+          ? (detail['files'] as List)
+              .whereType<Map>()
+              .map((f) => f['filename']?.toString() ?? '')
+              .where((p) => p.isNotEmpty)
+              .toList()
+          : <String>[];
+      out.add(RemoteCommitInfo(sha: c.sha, timestamp: ts > 0 ? ts : c.timestamp, files: files));
+    }
+    return out;
+  }
 }
