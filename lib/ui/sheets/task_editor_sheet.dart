@@ -19,7 +19,7 @@ import 'package:material_ui/material_ui.dart';
 ///   正文走 [AnchorMarkdownPreview] 正式渲染（表格 / 代码 / 任务清单 / 图片），右上角「编辑」才进编辑态；
 ///   避免点击待办卡片就直接掉进源码 TextField 并弹键盘。
 /// - 新建待办（`initialTask == null`）始终直接进入编辑态并自动聚焦标题。
-/// - 编辑态保留原有标题 + 备注（Markdown 源码）+ 状态 / 优先级 / 截止日期 / 所属项目 + 软删除；
+/// - 编辑态保留原有标题 + 备注（Markdown 源码）+ 状态 / 优先级 / 截止日期 / 所属项目 + 软删除（仅编辑态可见）；
 ///   删除与新建路径带二次确认（软删除不可撤回到原处，先确认再落库）。
 /// - 只读预览态底部也不放任何可编辑控件，保证「看」与「改」两种意图互不干扰。
 class TaskEditorSheet extends ConsumerStatefulWidget {
@@ -92,7 +92,7 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
     if (mounted) Navigator.of(context).pop();
   }
 
-  /// 删除待办：编辑态与预览态共用，先弹二次确认再软删除（与 PWA 端 ConfirmDialog 一致）。
+  /// 删除待办：仅编辑态可用（入口在顶栏垃圾桶按钮），先弹二次确认再软删除（与 PWA 端 ConfirmDialog 一致）。
   Future<void> _confirmDelete(AnchorStrings s) async {
     final task = widget.initialTask;
     if (task == null) return;
@@ -211,20 +211,21 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (widget.initialTask != null)
+                // 删除入口只在编辑态出现（对齐 PWA `TaskEditorDrawer`：预览态只读，
+                // 不给破坏性操作，避免误触软删除）
+                if (widget.initialTask != null && _editing)
                   IconButton(
                     icon: Icon(LucideIcons.trash2, size: 18, color: t.statusRed),
                     tooltip: s.delete,
                     onPressed: () => _confirmDelete(s),
                   ),
                 if (!_editing)
-                  // 编辑入口：v1.9.8 起纯图标（36×36 立体方形，与关闭 / 删除按钮同规格）
+                  // 编辑入口：v1.9.8 起纯图标（36×36 立体方形，与关闭按钮同规格）。
+                  // 对齐 PWA `.m-iconbtn` 中立态：卡片渐变底 + `--text-2` 图标，不用强调色块。
                   AnchorSquareIconButton(
                     icon: LucideIcons.pencil,
                     tooltip: s.edit,
                     iconSize: 18,
-                    iconColor: t.accent,
-                    backgroundColor: t.accentSoft,
                     onTap: () {
                       HapticTap.tap();
                       setState(() => _editing = true);

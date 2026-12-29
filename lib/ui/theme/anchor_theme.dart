@@ -17,25 +17,31 @@ class PoeticSkinMeta {
   final String polarity;
 }
 
+/// 11 套诗境皮肤元数据（名称与 PWA `domain/poeticThemes.ts` 的 `nameZh / nameEn` 逐字对齐）。
+///
+/// 顺序也对齐 PWA `POETIC_THEMES`（海月潮生打头、满船星河次之、淡墨留白收尾），
+/// 避免同一套皮肤在两端设置页出现在不同位置。
 const List<PoeticSkinMeta> kPoeticSkins = <PoeticSkinMeta>[
-  PoeticSkinMeta(id: 'frost-night', zhName: '霜夜', enName: 'Frost Night', polarity: 'dark'),
-  PoeticSkinMeta(id: 'nautical', zhName: '航海日志', enName: 'Nautical', polarity: 'both'),
-  PoeticSkinMeta(id: 'lapis', zhName: '青金石', enName: 'Lapis', polarity: 'light'),
-  PoeticSkinMeta(id: 'bamboo', zhName: '竹简', enName: 'Bamboo', polarity: 'light'),
-  PoeticSkinMeta(id: 'briefing', zhName: '简报', enName: 'Briefing', polarity: 'light'),
-  PoeticSkinMeta(id: 'column', zhName: '专栏', enName: 'Column', polarity: 'light'),
-  PoeticSkinMeta(id: 'academic', zhName: '学术', enName: 'Academic', polarity: 'light'),
-  PoeticSkinMeta(id: 'flexoki', zhName: '墨韵', enName: 'Flexoki', polarity: 'light'),
-  PoeticSkinMeta(id: 'newsprint', zhName: '新闻纸', enName: 'Newsprint', polarity: 'light'),
-  PoeticSkinMeta(id: 'xuan', zhName: '宣纸', enName: 'Xuan Paper', polarity: 'light'),
-  PoeticSkinMeta(id: 'pure-print', zhName: '纯印', enName: 'Pure Print', polarity: 'light'),
+  PoeticSkinMeta(id: 'nautical', zhName: '海月潮生', enName: 'Tidal Moon', polarity: 'both'),
+  PoeticSkinMeta(id: 'lapis', zhName: '雨过天青', enName: 'Celadon Sky', polarity: 'light'),
+  PoeticSkinMeta(id: 'bamboo', zhName: '茂林修竹', enName: 'Bamboo Grove', polarity: 'light'),
+  PoeticSkinMeta(id: 'briefing', zhName: '云帆沧海', enName: 'Ocean Sail', polarity: 'light'),
+  PoeticSkinMeta(id: 'column', zhName: '红炉点雪', enName: 'Crimson Snow', polarity: 'light'),
+  PoeticSkinMeta(id: 'academic', zhName: '方塘一鉴', enName: 'Mirror Pond', polarity: 'light'),
+  PoeticSkinMeta(id: 'flexoki', zhName: '晴窗日暖', enName: 'Sunny Window', polarity: 'light'),
+  PoeticSkinMeta(id: 'newsprint', zhName: '秋水文章', enName: 'Autumn Prose', polarity: 'light'),
+  PoeticSkinMeta(id: 'xuan', zhName: '松烟点绛', enName: 'Pine Cinnabar', polarity: 'light'),
+  PoeticSkinMeta(id: 'frost-night', zhName: '满船星河', enName: 'Starlit Boat', polarity: 'dark'),
+  PoeticSkinMeta(id: 'pure-print', zhName: '淡墨留白', enName: 'Pale Ink', polarity: 'light'),
 ];
 
+/// 5 个强调色预设（中文名对齐 PWA `SettingsSheet.ACCENTS`：黄铜 / 系统蓝 / 海图蓝 / 航标绿 / 石墨）。
+/// 顺序也与 PWA 一致；`zh/en` 仅用于 Tooltip 与无障碍标签，PWA 侧是纯色圆点无文字。
 const List<({String id, String zh, String en})> kAccentMetas = [
-  (id: 'green', zh: '松绿', en: 'Green'),
   (id: 'brass', zh: '黄铜', en: 'Brass'),
-  (id: 'blue', zh: '海蓝', en: 'Blue'),
-  (id: 'chart', zh: '海图', en: 'Chart'),
+  (id: 'blue', zh: '系统蓝', en: 'System Blue'),
+  (id: 'chart', zh: '海图蓝', en: 'Chart Blue'),
+  (id: 'green', zh: '航标绿', en: 'Beacon Green'),
   (id: 'graphite', zh: '石墨', en: 'Graphite'),
 ];
 

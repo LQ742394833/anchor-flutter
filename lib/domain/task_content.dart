@@ -32,6 +32,18 @@ String taskSecondaryPreview({required String title, required String note}) {
   return rest.join(' · ').trim();
 }
 
+/// 取 Markdown 正文的「第一行纯文本」（对齐 PWA `markdownToPlainText(text).split('\n')[0]`）。
+///
+/// 用途：复盘页「周期灵感」卡每条随手记只展示首行摘要，过长由外层 `maxLines` 截断。
+String markdownFirstPlainLine(String src) {
+  final lines = _stripMarkdown(src)
+      .split(RegExp(r'\r?\n'))
+      .map((l) => l.replaceAll(RegExp(r'\s+'), ' ').trim())
+      .where((l) => l.isNotEmpty)
+      .toList();
+  return lines.isEmpty ? '' : lines.first;
+}
+
 /// 轻量 Markdown → 纯文本清洗：去掉标题井号、引用符、列表符号、任务清单勾选框、
 /// 行内代码/加粗/斜体/删除线标记与链接语法，保留文字本身。
 String _stripMarkdown(String src) {

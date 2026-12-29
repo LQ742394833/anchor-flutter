@@ -1,6 +1,8 @@
 import 'package:anchor_mobile/domain/date.dart';
 import 'package:anchor_mobile/domain/review.dart';
+import 'package:anchor_mobile/domain/task_content.dart';
 import 'package:anchor_mobile/domain/types.dart';
+import 'package:anchor_mobile/theme/anchor_tokens.g.dart';
 import 'package:anchor_mobile/l10n/strings.dart';
 import 'package:anchor_mobile/store/workbench_notifier.dart';
 import 'package:anchor_mobile/ui/sheets/task_editor_sheet.dart';
@@ -26,6 +28,54 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
   bool _expandHeatmap = false;
   String? _customStart;
   String? _customEnd;
+
+  /// 明细卡展开态（对齐 PWA `showAllDone / showAllCreated / showAllDocs`）
+  bool _showAllDone = false;
+  bool _showAllCreated = false;
+  bool _showAllDocs = false;
+
+  /// 列表预览条数上限（与 PWA `ReviewTab` 常量一致）
+  static const int _donePreviewLimit = 15;
+  static const int _createdPreviewLimit = 12;
+  static const int _docsPreviewLimit = 12;
+
+  /// 明细条目的时间展示：单日为 HH:mm，其余为 MM/DD（对齐 PWA `formatItemTime`）
+  String _formatItemTime(int? ts, bool singleDay) {
+    if (ts == null || ts <= 0) return '';
+    final d = DateTime.fromMillisecondsSinceEpoch(ts);
+    String pad(int n) => n.toString().padLeft(2, '0');
+    if (singleDay) return '${pad(d.hour)}:${pad(d.minute)}';
+    return '${pad(d.month)}/${pad(d.day)}';
+  }
+
+  /// 状态胶囊配色（对齐 PWA `STATUS_COLORS`）：todo 中性灰、doing 天蓝、confirm 橙、done 绿
+  ({Color color, Color soft}) _statusColors(String st, AnchorTokens t) {
+    return switch (st) {
+      'doing' => (color: t.statusSky, soft: t.statusSkySoft),
+      'confirm' => (color: t.statusOrange, soft: t.statusOrangeSoft),
+      'done' => (color: t.statusGreen, soft: t.statusGreenSoft),
+      _ => (color: t.text2, soft: t.bgSubtle),
+    };
+  }
+
+  /// 文档名去扩展名（对齐 PWA `stripMdExtension(getBaseName(relPath))`）
+  String _docBaseTitle(String name) {
+    var n = name;
+    for (final ext in const ['.md', '.markdown', '.html', '.htm']) {
+      if (n.toLowerCase().endsWith(ext)) {
+        n = n.substring(0, n.length - ext.length);
+        break;
+      }
+    }
+    return n;
+  }
+
+  /// 文档父目录（对齐 PWA `getParentRelPath`）：去掉最后一段；顶层返回空串
+  String _docParentDir(String relPath) {
+    final idx = relPath.lastIndexOf('/');
+    if (idx <= 0) return '';
+    return relPath.substring(0, idx);
+  }
 
   String _generateMarkdown(
     ReviewSnapshot snap,
@@ -93,10 +143,429 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
     return 1;
   }
 
-  String _shortMd(int? epochMs) {
-    if (epochMs == null || epochMs <= 0) return '';
-    final d = DateTime.fromMillisecondsSinceEpoch(epochMs);
-    return '${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}';
+  /// 明细条目的时间展示：单日为 HH:mm，其余为 MM/DD（对齐 PWA `formatItemTime`）
+
+  /// 明细卡通用骨架（对齐 PWA 四张明细卡的标题行 + 计数胶囊 + 内容区）：
+  /// 标题行：16px 图标 + 13.5px 标题 + 右侧计数胶囊；内容为空时显示灰色空态文案。
+  Widget _detailCard({
+    required BuildContext context,
+    required IconData icon,
+    required Color iconColor,
+    required String title,
+    required int count,
+    Color? countFg,
+    Color? countBg,
+    required Widget child,
+  }) {
+    final t = context.tokens;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: anchorCardDecoration(context, radius: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 16, color: iconColor),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(color: t.text1, fontSize: 13.5, fontWeight: FontWeight.w600),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+                decoration: BoxDecoration(
+                  color: countBg ?? t.bgSubtle,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '$count',
+                  style: TextStyle(color: countFg ?? t.text2, fontSize: 11, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          child,
+        ],
+      ),
+    );
+  }
+
+  /// 空态文案行（对齐 PWA 明细卡空态）
+  Widget _detailEmpty(BuildContext context, String text) {
+    final t = context.tokens;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Text(text, style: TextStyle(color: t.text3, fontSize: 12.5)),
+    );
+  }
+
+  /// 展开全部 / 收起 切换行（对齐 PWA `ExpandToggle`）
+  Widget _expandToggle({required bool expanded, required int total, required VoidCallback onTap}) {
+    final t = context.tokens;
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: onTap,
+      child: SizedBox(
+        width: double.infinity,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Text(
+            expanded ? '收起' : '展开全部 $total 条',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: t.accent, fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 「已完成待办明细」卡（对齐 PWA `ReviewTab` 已完成卡）：
+  /// 条目 = 优先级色点 + 标题 + P 胶囊 + 项目胶囊，副标题摘要，右侧时间（单日 HH:mm / 其余 MM/DD）。
+  Widget _buildDoneCard(
+    BuildContext context,
+    ReviewPersonalStats p,
+    AnchorStrings s, {
+    required bool isSingleDay,
+  }) {
+    final t = context.tokens;
+    final visible = _showAllDone ? p.doneTasks : p.doneTasks.take(_donePreviewLimit).toList();
+    return _detailCard(
+      context: context,
+      icon: LucideIcons.circleCheck,
+      iconColor: t.statusGreen,
+      title: s.t('已完成待办明细', 'Completed Tasks'),
+      count: p.doneTasks.length,
+      countFg: p.doneTasks.isNotEmpty ? t.statusGreen : t.text3,
+      countBg: p.doneTasks.isNotEmpty ? t.statusGreenSoft : t.bgSubtle,
+      child: p.doneTasks.isEmpty
+          ? _detailEmpty(context, s.t('该时间范围内暂无已完成待办', 'No completed tasks in this period'))
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ...visible.map((task) {
+                  final pc = prioColor(task.prio, t);
+                  final proj = ref.read(workbenchProvider).workspace.projects.where((x) => x.id == task.projectId).firstOrNull;
+                  final pm = proj == null ? null : projectColorToFlutter(proj.color);
+                  final secondary = taskSecondaryPreview(title: task.title, note: task.note);
+                  final timeStr = _formatItemTime(task.doneAt, isSingleDay);
+                  return InkWell(
+                    onTap: () => showAnchorPage<void>(
+                      context: context,
+                      builder: (_) => TaskEditorSheet(initialTask: task),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6, right: 7),
+                            child: Container(
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(color: pc, shape: BoxShape.circle),
+                            ),
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: 5,
+                                  runSpacing: 3,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      task.title,
+                                      style: TextStyle(color: t.text1, fontSize: 13, fontWeight: FontWeight.w500),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                      decoration: BoxDecoration(
+                                        color: t.bgSubtle,
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        'P${task.prio}',
+                                        style: TextStyle(color: pc, fontSize: 10.5, fontWeight: FontWeight.w600),
+                                      ),
+                                    ),
+                                    if (proj != null && pm != null)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                        decoration: BoxDecoration(
+                                          color: pm.withValues(alpha: 0.14),
+                                          borderRadius: BorderRadius.circular(999),
+                                        ),
+                                        child: Text(
+                                          proj.name,
+                                          style: TextStyle(color: pm, fontSize: 10.5, fontWeight: FontWeight.w500),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                if (secondary.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 1),
+                                    child: Text(
+                                      secondary,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(color: t.text3, fontSize: 11.5),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          if (timeStr.isNotEmpty) ...[
+                            const SizedBox(width: 8),
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Text(timeStr, style: TextStyle(color: t.text3, fontSize: 11)),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+                if (p.doneTasks.length > _donePreviewLimit)
+                  _expandToggle(
+                    expanded: _showAllDone,
+                    total: p.doneTasks.length,
+                    onTap: () => setState(() => _showAllDone = !_showAllDone),
+                  ),
+              ],
+            ),
+    );
+  }
+
+  /// 「新建待办明细」卡（对齐 PWA `ReviewTab` 新建卡）：
+  /// 条目 = 状态胶囊 + 标题 + 项目胶囊，右侧时间；点条目打开待办详情。
+  Widget _buildCreatedCard(
+    BuildContext context,
+    ReviewPersonalStats p,
+    AnchorStrings s,
+    Map<String, String> projectColorById, {
+    required bool isSingleDay,
+  }) {
+    final t = context.tokens;
+    final visible = _showAllCreated ? p.createdTasks : p.createdTasks.take(_createdPreviewLimit).toList();
+    final projById = {for (final pr in ref.read(workbenchProvider).workspace.projects) pr.id: pr};
+    return _detailCard(
+      context: context,
+      icon: LucideIcons.listPlus,
+      iconColor: t.accent,
+      title: s.t('新建待办明细', 'New Tasks'),
+      count: p.createdTasks.length,
+      child: p.createdTasks.isEmpty
+          ? _detailEmpty(context, s.t('该时间范围内暂无新建待办', 'No new tasks in this period'))
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ...visible.map((task) {
+                  final st = task.status.isEmpty ? (task.done ? 'done' : 'todo') : task.status;
+                  final sc = _statusColors(st, t);
+                  final proj = projById[task.projectId];
+                  final pm = proj == null ? null : projectColorToFlutter(proj.color);
+                  final timeStr = _formatItemTime(task.createdAt, isSingleDay);
+                  return InkWell(
+                    onTap: () => showAnchorPage<void>(
+                      context: context,
+                      builder: (_) => TaskEditorSheet(initialTask: task),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                  decoration: BoxDecoration(
+                                    color: sc.soft,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    s.statusLabel(st),
+                                    style: TextStyle(color: sc.color, fontSize: 10.5, fontWeight: FontWeight.w600),
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                                Flexible(
+                                  child: Text(
+                                    task.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: t.text1,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w500,
+                                      decoration: st == 'done' ? TextDecoration.lineThrough : null,
+                                    ),
+                                  ),
+                                ),
+                                if (proj != null && pm != null) ...[
+                                  const SizedBox(width: 5),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                    decoration: BoxDecoration(
+                                      color: pm.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      proj.name,
+                                      style: TextStyle(color: pm, fontSize: 10.5, fontWeight: FontWeight.w500),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          if (timeStr.isNotEmpty) ...[
+                            const SizedBox(width: 8),
+                            Text(timeStr, style: TextStyle(color: t.text3, fontSize: 11)),
+                          ],
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+                if (p.createdTasks.length > _createdPreviewLimit)
+                  _expandToggle(
+                    expanded: _showAllCreated,
+                    total: p.createdTasks.length,
+                    onTap: () => setState(() => _showAllCreated = !_showAllCreated),
+                  ),
+              ],
+            ),
+    );
+  }
+
+  /// 「知识库文档记录」卡（对齐 PWA `ReviewTab` 文档卡）：
+  /// 条目 = 文档图标 + 文档名（去扩展名）+ 父目录胶囊，右侧时间；点击不打开正文。
+  Widget _buildDocsCard(
+    BuildContext context,
+    ReviewPersonalStats p,
+    AnchorStrings s, {
+    required bool isSingleDay,
+  }) {
+    final t = context.tokens;
+    final visible = _showAllDocs ? p.docs : p.docs.take(_docsPreviewLimit).toList();
+    return _detailCard(
+      context: context,
+      icon: LucideIcons.bookOpen,
+      iconColor: t.statusGreen,
+      title: s.t('知识库文档记录', 'Docs Updated'),
+      count: p.docs.length,
+      child: p.docs.isEmpty
+          ? _detailEmpty(context, s.t('该时间范围内暂无新增或更新的知识库文档', 'No docs created or updated in this period'))
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ...visible.map((doc) {
+                  final title = _docBaseTitle(doc.name.isEmpty ? doc.relPath.split('/').last : doc.name);
+                  final parentDir = _docParentDir(doc.relPath);
+                  final timeStr = _formatItemTime(doc.updatedAt, isSingleDay);
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(
+                      children: [
+                        Icon(LucideIcons.fileText, size: 14, color: t.text3),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(color: t.text1, fontSize: 13, fontWeight: FontWeight.w500),
+                                ),
+                              ),
+                              if (parentDir.isNotEmpty) ...[
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                    decoration: BoxDecoration(
+                                      color: t.bgSubtle,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      parentDir,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(color: t.text3, fontSize: 10.5),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        if (timeStr.isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          Text(timeStr, style: TextStyle(color: t.text3, fontSize: 11)),
+                        ],
+                      ],
+                    ),
+                  );
+                }),
+                if (p.docs.length > _docsPreviewLimit)
+                  _expandToggle(
+                    expanded: _showAllDocs,
+                    total: p.docs.length,
+                    onTap: () => setState(() => _showAllDocs = !_showAllDocs),
+                  ),
+              ],
+            ),
+    );
+  }
+
+  /// 「周期灵感」卡（对齐 PWA `ReviewTab` 灵感卡，仅当区间内有随手记时渲染）：
+  /// 标题带数量，条目为每条随手记首行纯文本。
+  Widget _buildNotesCard(BuildContext context, ReviewPersonalStats p, AnchorStrings s) {
+    final t = context.tokens;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: anchorCardDecoration(context, radius: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(LucideIcons.lightbulb, size: 16, color: t.statusOrange),
+              const SizedBox(width: 6),
+              Text(
+                '${s.t('周期灵感', 'Period Notes')}（${p.notesCount}）',
+                style: TextStyle(color: t.text1, fontSize: 13.5, fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ...p.notes.map((n) {
+            final line = markdownFirstPlainLine(n.text);
+            if (line.isEmpty) return const SizedBox.shrink();
+            return Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                '• $line',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: t.text2, fontSize: 13, height: 1.45),
+              ),
+            );
+          }),
+        ],
+      ),
+    );
   }
 
   @override
@@ -114,13 +583,32 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
       customEnd: _customEnd,
       lang: state.uiPrefs.lang,
     );
+    // 文档最近更新时间：docsTree 的 `updatedAt` 无本地写入时会上报 0（仅远端拉取无 mtime 的场景），
+    // 导致「文档」计数恒为 0。这里先用 `syncState.docUpdatedAt`（同步引擎按 relPath 记录的真实更新时间）
+    // 兜底，缺省再回落到条目自身的 `updatedAt`（对齐 PWA knowledgeGraph 的口径）。
+    final docUpdatedAt = state.syncState.docUpdatedAt;
+    final docEntries = state.docsTree
+        .map((e) {
+          final cached = docUpdatedAt[e.relPath];
+          if (cached == null || cached == e.updatedAt) return e;
+          return DocEntry(
+            relPath: e.relPath,
+            name: e.name,
+            isDir: e.isDir,
+            updatedAt: cached,
+            size: e.size,
+          );
+        })
+        .toList();
     final snap = computeReview(
       state.workspace,
       period,
       state.today,
-      docEntries: state.docsTree,
+      docEntries: docEntries,
     );
     final p = snap.personal;
+    // 单日区间：明细时间展示 HH:mm，其余展示 MM/DD（对齐 PWA `isSingleDay`）
+    final isSingleDay = period.daySpan <= 1;
 
     final riskTasks = state.workspace.tasks
         .where((task) =>
@@ -550,96 +1038,21 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
             ],
 
             // Completed Tasks Breakdown Card (matches PWA!)
-            if (p.doneTasks.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _buildDoneCard(context, p, s, isSingleDay: isSingleDay),
+
+            // 新建待办明细（对齐 PWA / PC ReviewView）
+            const SizedBox(height: 12),
+            _buildCreatedCard(context, p, s, projectColorById, isSingleDay: isSingleDay),
+
+            // 知识库文档记录（按目录索引展示，不打开正文）
+            const SizedBox(height: 12),
+            _buildDocsCard(context, p, s, isSingleDay: isSingleDay),
+
+            // 周期灵感（仅非空时渲染，对齐 PWA）
+            if (p.notes.isNotEmpty) ...[
               const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: anchorCardDecoration(context, radius: 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(LucideIcons.circleCheck, size: 16, color: t.accent),
-                        const SizedBox(width: 7),
-                        Text(
-                          s.t('已完成待办明细', 'Completed Tasks'),
-                          style: TextStyle(color: t.text1, fontSize: 13.5, fontWeight: FontWeight.w700),
-                        ),
-                        const Spacer(),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: t.accentSoft,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Text(
-                            '${p.doneTasks.length}',
-                            style: TextStyle(color: t.accent, fontSize: 11.5, fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    ...p.doneTasks.take(10).map((task) {
-                      final pc = prioColor(task.prio, t);
-                      return InkWell(
-                        onTap: () => showAnchorPage<void>(
-                          context: context,
-                          builder: (_) => TaskEditorSheet(initialTask: task),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 6),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.only(top: 6, right: 8),
-                                child: Container(
-                                  width: 6,
-                                  height: 6,
-                                  decoration: BoxDecoration(color: pc, shape: BoxShape.circle),
-                                ),
-                              ),
-                              Expanded(
-                                child: Text.rich(
-                                  TextSpan(
-                                    children: [
-                                      TextSpan(
-                                        text: '${task.title}  ',
-                                        style: TextStyle(color: t.text1, fontSize: 13.5, height: 1.45),
-                                      ),
-                                      WidgetSpan(
-                                        alignment: PlaceholderAlignment.middle,
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                          decoration: BoxDecoration(
-                                            color: pc.withValues(alpha: 0.16),
-                                            borderRadius: BorderRadius.circular(4),
-                                          ),
-                                          child: Text(
-                                            'P${task.prio}',
-                                            style: TextStyle(color: pc, fontSize: 10, fontWeight: FontWeight.w700),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                _shortMd(task.doneAt),
-                                style: TextStyle(color: t.text3, fontSize: 11.5),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }),
-                  ],
-                ),
-              ),
+              _buildNotesCard(context, p, s),
             ],
           ],
         ),

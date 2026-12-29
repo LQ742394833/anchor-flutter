@@ -91,10 +91,15 @@ class _ContourWavePainter extends CustomPainter {
   bool shouldRepaint(covariant _ContourWavePainter old) => old.color != color;
 }
 
-/// Implements Anchor PWA's `.ap-lg` Liquid Glass 3-part recipe:
+/// Implements Anchor PWA's `.ap-lg` Liquid Glass 4-part recipe:
 /// 1. Real `BackdropFilter` frosted blur
 /// 2. Top-left radial specular sheen
 /// 3. Subtle refractive rim highlight border + elevation shadow
+/// 4. **140° 折射描边层**（`.ap-lg::after` 的 `--lg-edge` 渐变描边，1px 沿圆角描边）
+///
+/// 第 4 层是 PWA 与 Flutter 观感差异的关键：PWA 用 `mask: content-box exclude`
+/// 把 140° 四段白色渐变（0.65 → 0.06 → 0.04 → 0.4）裁成 1px 描边；
+/// Flutter 侧用 [CustomPaint] 前景画同角度渐变描边，纯印皮肤（`pure-print`）不绘。
 class LiquidGlassSurface extends StatelessWidget {
   const LiquidGlassSurface({
     super.key,
@@ -105,6 +110,7 @@ class LiquidGlassSurface extends StatelessWidget {
     this.padding,
     this.showShadow = true,
     this.isLens = false,
+    this.showTopHighlight = false,
   });
 
   final Widget child;
@@ -115,10 +121,15 @@ class LiquidGlassSurface extends StatelessWidget {
   final bool showShadow;
   final bool isLens;
 
+  /// 顶部 1px 内高光（`.ap-lg` 的 `inset 0 1px 0 rgba(255,255,255,var(--lg-hi))`），
+  /// 目前仅看板页 TAB 栏等「字段级」玻璃需要显式打开。
+  final bool showTopHighlight;
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final flat = context.cardTokens.flat;
     final fillColor = tint ??
         (isLens
             ? t.lens.withValues(alpha: isDark ? 0.82 : 0.90)
@@ -129,6 +140,24 @@ class LiquidGlassSurface extends StatelessWidget {
     final specularColor = isDark
         ? Colors.white.withValues(alpha: isLens ? 0.12 : 0.07)
         : Colors.white.withValues(alpha: isLens ? 0.55 : 0.38);
+
+    // 140° 折射描边四段色（对齐 PWA `--lg-edge` 浅/深两套）
+    final edgeColors = isDark
+        ? <Color>[
+            const Color(0xFFCEE8F8).withValues(alpha: 0.26),
+            const Color(0xFFCEE8F8).withValues(alpha: 0.04),
+            const Color(0xFFCEE8F8).withValues(alpha: 0.03),
+            const Color(0xFFCEE8F8).withValues(alpha: 0.15),
+          ]
+        : <Color>[
+            Colors.white.withValues(alpha: 0.65),
+            Colors.white.withValues(alpha: 0.06),
+            Colors.white.withValues(alpha: 0.04),
+            Colors.white.withValues(alpha: 0.40),
+          ];
+    final stops = isDark
+        ? const <double>[0.0, 0.38, 0.62, 1.0]
+        : const <double>[0.0, 0.38, 0.62, 1.0];
 
     return Container(
       decoration: showShadow
@@ -147,24 +176,90 @@ class LiquidGlassSurface extends StatelessWidget {
         borderRadius: borderRadius,
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-          child: Container(
-            padding: padding,
-            decoration: BoxDecoration(
-              color: fillColor,
-              borderRadius: borderRadius,
-              border: Border.all(color: rimColor, width: 0.8),
-              gradient: RadialGradient(
-                center: const Alignment(-0.65, -1.0),
-                radius: 1.5,
-                colors: [specularColor, Colors.transparent],
+          child: CustomPaint(
+            // 前景绘制 1px 140° 渐变描边（PWA `.ap-lg::after`）；纯印皮肤不绘
+            foregroundPainter: flat
+                ? null
+                : _LiquidEdgePainter(
+                    radius: borderRadius,
+                    colors: edgeColors,
+                    stops: stops,
+                    topHighlight: showTopHighlight
+                        ? (isDark
+                            ? const Color(0xFFD4ECFA).withValues(alpha: 0.18)
+                            : Colors.white.withValues(alpha: 0.90))
+                        : null,
+                  ),
+            child: Container(
+              padding: padding,
+              decoration: BoxDecoration(
+                color: fillColor,
+                borderRadius: borderRadius,
+                border: Border.all(color: rimColor, width: 0.8),
+                gradient: RadialGradient(
+                  center: const Alignment(-0.65, -1.0),
+                  radius: 1.5,
+                  colors: [specularColor, Colors.transparent],
+                ),
               ),
+              child: child,
             ),
-            child: child,
           ),
         ),
       ),
     );
   }
+}
+
+/// 液态玻璃 140° 折射描边 + 可选顶部内高光（对齐 PWA `.ap-lg::after` / `.ap-lg` 的 inset shadow）。
+class _LiquidEdgePainter extends CustomPainter {
+  const _LiquidEdgePainter({
+    required this.radius,
+    required this.colors,
+    required this.stops,
+    this.topHighlight,
+  });
+
+  final BorderRadius radius;
+  final List<Color> colors;
+  final List<double> stops;
+  final Color? topHighlight;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rrect = radius.toRRect(Offset.zero & size);
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0
+      ..isAntiAlias = true
+      ..shader = LinearGradient(
+        // CSS 140deg：从左上往右下偏（CSS 角度 0deg = 向上，顺时针递增）
+        begin: Alignment.centerLeft,
+        end: Alignment.bottomRight,
+        colors: colors,
+        stops: stops,
+      ).createShader(Offset.zero & size);
+    canvas.drawRRect(rrect.deflate(0.5), paint);
+    final top = topHighlight;
+    if (top != null) {
+      // 顶部 1px 内高光：裁掉左右圆角段，只保留顶边直线部分
+      final clip = Path()..addRRect(rrect);
+      canvas.save();
+      canvas.clipPath(clip);
+      canvas.drawRect(
+        Rect.fromLTWH(0, 0, size.width, 1),
+        Paint()..color = top,
+      );
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _LiquidEdgePainter old) =>
+      old.radius != radius ||
+      old.topHighlight != topHighlight ||
+      old.colors != colors ||
+      old.stops != stops;
 }
 
 /// Shared frosted glass segmented control matching PWA `.ap-lg-field` + `.ap-lg-lens`.

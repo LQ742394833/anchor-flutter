@@ -478,8 +478,8 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                 physics: const NeverScrollableScrollPhysics(),
                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: 2,
-                  crossAxisSpacing: 8,
-                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 6,
+                  mainAxisSpacing: 6,
                   childAspectRatio: 3.1,
                 ),
                 itemCount: kPoeticSkins.length,
@@ -499,7 +499,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                       notifier.updateUiPrefs((p) => p.copyWith(skinId: skin.id, themeMode: nextMode));
                     },
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                      padding: const EdgeInsets.all(6),
                       decoration: BoxDecoration(
                         color: t.bgSubtle,
                         borderRadius: BorderRadius.circular(10),
@@ -510,38 +510,44 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                       ),
                       child: Row(
                         children: [
+                          // 预览块对齐 PWA：画布底 + 内部纸面小块（提亮描边用主题强调色）
                           Container(
-                            width: 24,
-                            height: 24,
+                            width: 26,
+                            height: 26,
+                            alignment: Alignment.center,
                             decoration: BoxDecoration(
-                              color: prev.canvas,
-                              borderRadius: BorderRadius.circular(7),
-                              border: Border.all(color: prev.line),
+                              color: previewB == Brightness.dark ? prev.canvas : prev.canvas,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: t.hairline),
                             ),
-                            alignment: Alignment.bottomRight,
                             child: Container(
-                              width: 11,
-                              height: 11,
-                              margin: const EdgeInsets.all(2),
+                              width: 10,
+                              height: 10,
                               decoration: BoxDecoration(
-                                color: prev.accent,
+                                color: prev.surface,
                                 borderRadius: BorderRadius.circular(3),
+                                border: Border.all(color: prev.accent),
                               ),
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 7),
                           Expanded(
                             child: Text(
                               prefs.lang == 'en' ? skin.enName : skin.zhName,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: active ? t.accent : t.text1,
-                                fontSize: 12.5,
+                                color: active ? t.accent : t.text2,
+                                fontSize: 12,
                                 fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                               ),
                             ),
                           ),
+                          // 选中态 ✓（对齐 PWA：active && <Check size={13} />）
+                          if (active) ...[
+                            const SizedBox(width: 3),
+                            Icon(LucideIcons.check, size: 13, color: t.accent),
+                          ],
                         ],
                       ),
                     ),
@@ -553,45 +559,58 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
         ),
         Divider(height: 1, color: t.hairlineSoft),
 
-        // 5 Accent Colors
+        // 5 个强调色预设：对齐 PWA `ACCENTS` 的纯色圆点（26×26，无文字胶囊，激活态 2px 外框）
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(s.setAccent, style: TextStyle(color: t.text1, fontSize: 13.5, fontWeight: FontWeight.w600)),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text(s.setAccent, style: TextStyle(color: t.text1, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                  const SizedBox(width: 8),
+                  Text(
+                    s.t('所有诗境皮肤均生效', 'Applies to all poetic skins'),
+                    style: TextStyle(color: t.text3, fontSize: 11.5),
+                  ),
+                ],
+              ),
               const SizedBox(height: 10),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: 12,
+                runSpacing: 12,
                 children: kAccentMetas.map((ac) {
                   final sel = prefs.accentId == ac.id;
                   final isDark = Theme.of(context).brightness == Brightness.dark;
                   final dot = kAnchorAccentPresets['${ac.id}_${isDark ? 'dark' : 'light'}']?.accent ?? t.accent;
-                  return InkWell(
-                    borderRadius: BorderRadius.circular(20),
-                    onTap: () => notifier.updateUiPrefs((p) => p.copyWith(accentId: ac.id)),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-                      decoration: BoxDecoration(
-                        color: sel ? t.accentSoft : t.bgSubtle,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: sel ? t.accent : t.hairline),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(width: 10, height: 10, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
-                          const SizedBox(width: 6),
-                          Text(
-                            prefs.lang == 'en' ? ac.en : ac.zh,
-                            style: TextStyle(
-                              color: sel ? t.accent : t.text1,
-                              fontSize: 12.5,
-                              fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
-                            ),
+                  return Tooltip(
+                    message: prefs.lang == 'en' ? ac.en : ac.zh,
+                    child: Semantics(
+                      button: true,
+                      selected: sel,
+                      label: prefs.lang == 'en' ? ac.en : ac.zh,
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: () => notifier.updateUiPrefs((p) => p.copyWith(accentId: ac.id)),
+                        child: Container(
+                          width: 26,
+                          height: 26,
+                          decoration: BoxDecoration(
+                            color: dot,
+                            shape: BoxShape.circle,
+                            // 激活态：2px 实线外框（PWA outline: 2px solid var(--text-1); outline-offset: 2px）
+                            border: sel
+                                ? Border.all(
+                                    color: t.text1,
+                                    width: 2,
+                                    // 外扩 2px 等效 outline-offset: 2px
+                                    strokeAlign: BorderSide.strokeAlignOutside,
+                                  )
+                                : null,
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   );
@@ -601,6 +620,31 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           ),
         ),
       ]),
+
+      // 底部说明行：对齐 PWA「主题、诗境皮肤与强调色仅保存在本机，不随同步写入仓库。」
+      const SizedBox(height: 12),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Icon(LucideIcons.check, size: 13, color: t.accent),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                s.t(
+                  '主题、诗境皮肤与强调色仅保存在本机，不随同步写入仓库。',
+                  'Theme, poetic skin and accent are stored on this device only and not synced.',
+                ),
+                style: TextStyle(color: t.text3, fontSize: 11, height: 1.55),
+              ),
+            ),
+          ],
+        ),
+      ),
     ];
   }
 

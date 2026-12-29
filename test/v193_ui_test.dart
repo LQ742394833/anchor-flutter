@@ -111,9 +111,23 @@ void main() {
     expect(find.textContaining('更多 · 历史版本'), findsNothing);
 
     // 点「暂不更新」只折叠更新卡，不写忽略版本
+    // v1.9.8：changelog 条目变多后页面整体更高，「暂不更新」可能被顶出视口，先滚回可见再点
+    await tester.scrollUntilVisible(
+      find.text('暂不更新'),
+      -220,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('暂不更新'));
     await tester.pumpAndSettle();
     expect(find.text('发现新版本 v1.9.5'), findsNothing);
+    // 折叠后列表变短，把视口滚回顶部再断言「检测新版本」行（列表懒构建，顶行可能已被回收）
+    await tester.scrollUntilVisible(
+      find.text('检测新版本'),
+      -220,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     expect(find.text('检测新版本'), findsOneWidget);
     expect(fakePrefs._ui.ignoredUpdateVersion, isEmpty);
   });

@@ -7,6 +7,7 @@ import 'package:anchor_mobile/sync/sync_engine.dart';
 import 'package:anchor_mobile/ui/sheets/note_editor_sheet.dart';
 import 'package:anchor_mobile/ui/sheets/task_editor_sheet.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
+import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -165,6 +166,25 @@ void main() {
       expect(find.byIcon(LucideIcons.pencil), findsNothing);
     });
 
+    testWidgets('预览态不出现删除入口，进入编辑态后才出现', (tester) async {
+      final task = _task(note: '正文');
+      await _pumpSheetHost(
+        tester,
+        tasks: [task],
+        notes: const [],
+        sheetBuilder: () => TaskEditorSheet(initialTask: task),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+
+      // v1.9.8：删除入口收拢到编辑态（对齐 PWA TaskEditorDrawer：预览态只读不暴露破坏性操作）
+      expect(find.byIcon(LucideIcons.trash2), findsNothing, reason: '预览态不应出现删除按钮');
+
+      await tester.tap(find.byIcon(LucideIcons.pencil));
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.byIcon(LucideIcons.trash2), findsOneWidget, reason: '编辑态应出现删除按钮');
+    });
+
     testWidgets('删除待办需二次确认，取消后不删除', (tester) async {
       final task = _task(note: '正文');
       final container = await _pumpSheetHost(
@@ -173,6 +193,10 @@ void main() {
         notes: const [],
         sheetBuilder: () => TaskEditorSheet(initialTask: task),
       );
+      await tester.pump(const Duration(milliseconds: 50));
+
+      // v1.9.8：删除按钮只在编辑态出现，先点铅笔进编辑态
+      await tester.tap(find.byIcon(LucideIcons.pencil));
       await tester.pump(const Duration(milliseconds: 50));
 
       await tester.tap(find.byIcon(LucideIcons.trash2));
@@ -188,6 +212,22 @@ void main() {
           .where((t) => t.deletedAt == null)
           .length;
       expect(live, 1, reason: '取消确认后待办不应被软删除');
+    });
+
+    testWidgets('编辑入口按钮为中立态（无强调色背景）', (tester) async {
+      final task = _task(note: '正文');
+      await _pumpSheetHost(
+        tester,
+        tasks: [task],
+        notes: const [],
+        sheetBuilder: () => TaskEditorSheet(initialTask: task),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+
+      // v1.9.8：编辑按钮对齐 PWA .m-iconbtn 中立态，不再用 accentSoft 底 / accent 图标
+      final btn = tester.widget<AnchorSquareIconButton>(find.byType(AnchorSquareIconButton).last);
+      expect(btn.backgroundColor, isNull, reason: '编辑按钮不应叠加强调色底');
+      expect(btn.iconColor, isNull, reason: '编辑按钮图标应回落到 --text-2 中立态');
     });
   });
 
@@ -272,5 +312,33 @@ void main() {
     test('空正文返回空串', () {
       expect(taskSecondaryPreview(title: '标题', note: '   '), '');
     });
+  });
+
+  v198NamingTests();
+
+}
+
+/// v1.9.8：皮肤 / 强调色名称与 PWA `poeticThemes.ts` 逐字对齐（以 PWA 为准）
+void v198NamingTests() {
+  test('11 套皮肤中文名与 PWA 完全一致', () {
+    final zh = kPoeticSkins.map((s) => s.zhName).toList();
+    expect(zh, <String>[
+      '海月潮生',
+      '雨过天青',
+      '茂林修竹',
+      '云帆沧海',
+      '红炉点雪',
+      '方塘一鉴',
+      '晴窗日暖',
+      '秋水文章',
+      '松烟点绛',
+      '满船星河',
+      '淡墨留白',
+    ]);
+  });
+
+  test('5 个强调色中文名对齐 PWA ACCENTS 并保持顺序', () {
+    expect(kAccentMetas.map((a) => a.id).toList(), <String>['brass', 'blue', 'chart', 'green', 'graphite']);
+    expect(kAccentMetas.map((a) => a.zh).toList(), <String>['黄铜', '系统蓝', '海图蓝', '航标绿', '石墨']);
   });
 }

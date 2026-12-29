@@ -77,6 +77,23 @@ String changelogTypeLabel(String type, String lang) =>
 /// 更新日志（按版本倒序，首项为当前版本）。
 const List<ChangelogEntry> kChangelog = <ChangelogEntry>[
   ChangelogEntry(
+    version: '1.9.8',
+    date: '2026-12-29',
+    title: '界面细节对齐 PWA + 空目录与空正文同步修复 + 复盘文档统计修复',
+    titleEn: 'UI details aligned with PWA + empty-folder/empty-doc sync fixes + Review doc stats fix',
+    items: <ChangelogItem>[
+      ChangelogItem(type: 'fix', text: '修复新建目录后同步失败的问题：根因是远端 Gitee 接口不接受空内容占位文件（返回 400），现在改为写入换行内容后再提交，目录与月/年复盘归档均可正常创建', textEn: 'Fix folder creation failing on sync: Gitee rejects an empty placeholder file (HTTP 400), so the placeholder is now written with a single newline and monthly/yearly review archiving works again'),
+      ChangelogItem(type: 'fix', text: '修复清空文档后推送、复制或移动目录时因空正文导致同步报错的问题，空正文统一改写为单个换行再提交；同步错误提示改为显示服务端真实原因（如 content is empty）', textEn: 'Fix empty documents failing to push and copy/move folder sync errors: blank content is now submitted as a single newline, and sync errors show the real server reason (e.g. content is empty)'),
+      ChangelogItem(type: 'fix', text: '修复月/年复盘「文档」统计恒为 0 的问题：文档更新时间改用同步缓存兜底，复盘能正确统计本期更新过的文档', textEn: 'Fix the Documents count in monthly/yearly reviews always showing 0: document timestamps now fall back to the sync cache so docs updated in the period are counted'),
+      ChangelogItem(type: 'feat', text: '待办与随手记详情的「删除」只在编辑态出现，预览态不再暴露破坏性操作；右上角「编辑」按钮改回中性图标按钮（不再用强调色底）', textEn: 'Delete in task and note previews is only available in edit mode, so previews no longer expose destructive actions; the Edit button in the header is now a neutral icon button instead of an accented one'),
+      ChangelogItem(type: 'feat', text: '待办卡片改扁平卡面：左侧进度色条、用项目色勾选圈、固定标签顺序「优先级 → 项目 → 日期 → 状态」；看板列整屏分页并新增状态流转按钮', textEn: 'Task cards are now flat with a left color bar, project-colored check ring and fixed tag order (priority → project → date → status); board columns page full-screen with status flow buttons'),
+      ChangelogItem(type: 'feat', text: '主题设置页对齐 PWA：皮肤网格按 PWA 顺序排列并统一改名（海月潮生 / 雨过天青 / 茂林修竹 / 云帆沧海 / 红炉点雪 / 方塘一鉴 / 晴窗日暖 / 秋水文章 / 松烟点绛 / 满船星河 / 淡墨留白），强调色改为 5 个纯色圆点（黄铜 / 系统蓝 / 海图蓝 / 航标绿 / 石墨），底部补「仅本机保存」说明', textEn: 'Theme page aligned with PWA: skin grid follows the PWA order and names (Tidal Moon / Celadon Sky / Bamboo Grove / Ocean Sail / Crimson Snow / Mirror Pond / Sunny Window / Autumn Prose / Pine Cinnabar / Starlit Boat / Pale Ink); accents are now 5 solid color dots (Brass / Blue / Chart / Green / Graphite) plus a local-only note at the bottom'),
+      ChangelogItem(type: 'feat', text: '复盘页补全统计卡：已完成待办、新建待办、更新文档、周期灵感各自成卡并支持展开全部条目；日程日历高度按周/月视图区分并补农历全称', textEn: 'Review now shows separate cards for completed tasks, created tasks, updated docs and period notes, each expandable to all entries; the calendar grid adapts its height to week/month view and shows the full lunar date'),
+      ChangelogItem(type: 'opt', text: '页面底部页签栏的玻璃质感对齐 PWA：补顶部高光与四段渐变描边，浅色/深色各用一档透明玻璃底', textEn: 'Bottom tab bar glass now matches PWA: top highlight plus a four-stop gradient border, with separate light/dark translucent glass fills'),
+      ChangelogItem(type: 'opt', text: '与 PWA 版本号统一为 1.9.8', textEn: 'Aligned version number with PWA at 1.9.8'),
+    ],
+  ),
+  ChangelogEntry(
     version: '1.9.7',
     date: '2026-12-28',
     title: '标题栏严格居中 + 长正文卡片完整展示 + 日历红绿状态点与当天绿底',

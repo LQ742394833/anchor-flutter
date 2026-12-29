@@ -264,6 +264,7 @@ class _TasksTabState extends ConsumerState<TasksTab> {
                 child: _StatusBoardPager(
                   activeTasks: activeTasks,
                   projectById: projectById,
+                  today: state.today,
                   s: s,
                   notifier: notifier,
                 ),
@@ -626,7 +627,9 @@ class _TaskRowCard extends StatelessWidget {
     required this.strings,
     required this.onToggle,
     required this.onTap,
-    required this.onLongPress,
+    this.onLongPress,
+    this.showFlowBtn = false,
+    this.onSetStatus,
   });
 
   final Task task;
@@ -635,7 +638,15 @@ class _TaskRowCard extends StatelessWidget {
   final AnchorStrings strings;
   final VoidCallback onToggle;
   final VoidCallback onTap;
-  final VoidCallback onLongPress;
+
+  /// 长按快捷改期（仅列表视图接线；看板列内不挂长按）
+  final VoidCallback? onLongPress;
+
+  /// 是否渲染卡底「状态流转按钮组」（状态看板列内为 true，列表视图为 false）
+  final bool showFlowBtn;
+
+  /// 流转到目标状态；为空时按钮不显示（避免看板列里出现点不动的按钮）
+  final ValueChanged<String>? onSetStatus;
 
   String _formatShortDue(String due, String? startTime) {
     final shortDate = due.length >= 10 ? due.substring(5) : due;
@@ -652,128 +663,211 @@ class _TaskRowCard extends StatelessWidget {
     final isOverdue = !task.done && task.due.isNotEmpty && task.due.compareTo(today) < 0;
     // 正文摘要：首行与标题重复时自动跳过，空串则不渲染副标题行
     final secondary = taskSecondaryPreview(title: task.title, note: task.note);
+    final st = task.status.isEmpty ? (task.done ? 'done' : 'todo') : task.status;
+    final projColor = project != null ? projectColorToFlutter(project!.color) : null;
 
     return InkWell(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(12),
       onTap: onTap,
       onLongPress: onLongPress,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: anchorCardDecoration(context, radius: 14),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            GestureDetector(
-              onTap: onToggle,
-              behavior: HitTestBehavior.opaque,
-              child: Padding(
-                padding: const EdgeInsets.only(top: 1, right: 12, bottom: 4),
-                child: Container(
-                  width: 22,
-                  height: 22,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: task.done ? t.accent : Colors.transparent,
-                    border: Border.all(
-                      color: task.done ? t.accent : pColor,
-                      width: 2,
+      child: Opacity(
+        opacity: task.done ? 0.72 : 1,
+        child: Container(
+          // 对齐 PWA `renderTaskRow`：扁平卡面（--surface + 0.5px --line），圆角 12，padding 10/12
+          decoration: BoxDecoration(
+            color: t.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: t.line, width: 0.5),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Stack(
+            children: [
+              // 逾期左侧 2px 红条（PWA 同款）
+              if (isOverdue)
+                Positioned(
+                  left: 0,
+                  top: 8,
+                  bottom: 8,
+                  child: Container(
+                    width: 2,
+                    decoration: BoxDecoration(
+                      color: t.statusRed,
+                      borderRadius: const BorderRadius.horizontal(right: Radius.circular(999)),
                     ),
                   ),
-                  child: task.done
-                      ? Icon(LucideIcons.check, size: 13, color: t.accentInk)
-                      : null,
                 ),
-              ),
-            ),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          task.title,
-                          style: TextStyle(
-                            color: task.done ? t.text3 : t.text1,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w500,
-                            height: 1.45,
-                            decoration: task.done ? TextDecoration.lineThrough : null,
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 勾选环：未完成 = 优先级色 1.6px 描边 + 10% 底色；完成 = 绿色实底 + 反白勾
+                    // （对齐 PWA `renderTaskRow` 的 done ? status-green : color-mix(prio 10%)）
+                    GestureDetector(
+                      onTap: onToggle,
+                      behavior: HitTestBehavior.opaque,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 1, right: 8, bottom: 4),
+                        child: Container(
+                          width: 20,
+                          height: 20,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: task.done
+                                ? t.statusGreen
+                                : pColor.withValues(alpha: 0.10),
+                            border: Border.all(
+                              color: task.done ? t.statusGreen : pColor,
+                              width: 1.6,
+                            ),
                           ),
+                          child: task.done
+                              ? Icon(LucideIcons.check, size: 12, color: t.statusGreenInk)
+                              : null,
                         ),
                       ),
-                      if (task.rolls > 0) ...[
-                        const SizedBox(width: 6),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(LucideIcons.rotateCw, size: 11, color: t.statusOrange),
-                            const SizedBox(width: 2),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  task.title,
+                                  style: TextStyle(
+                                    color: t.text1,
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w500,
+                                    height: 1.4,
+                                    decoration: task.done ? TextDecoration.lineThrough : null,
+                                    decorationColor: t.text1,
+                                  ),
+                                ),
+                              ),
+                              if (task.rolls > 0) ...[
+                                const SizedBox(width: 6),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(LucideIcons.rotateCw, size: 11, color: t.statusOrange),
+                                    const SizedBox(width: 2),
+                                    Text(
+                                      '${task.rolls}',
+                                      style: TextStyle(
+                                        color: t.statusOrange,
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ],
+                          ),
+                          if (secondary.isNotEmpty) ...[
+                            const SizedBox(height: 1),
                             Text(
-                              '${task.rolls}',
-                              style: TextStyle(
-                                color: t.statusOrange,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
+                              secondary,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: t.text3, fontSize: 12.5, height: 1.4),
+                            ),
+                          ],
+                          const SizedBox(height: 6),
+                          // 标签顺序对齐 PWA：P → 项目 → 日期 → 状态
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: [
+                              _MetaBadge(
+                                text: 'P${task.prio}',
+                                fg: pColor,
+                                bg: t.bgSubtle,
+                              ),
+                              if (project != null && projColor != null)
+                                _MetaBadge(
+                                  text: project!.name,
+                                  fg: projColor,
+                                  bg: projColor.withValues(alpha: 0.14),
+                                  dot: projColor,
+                                ),
+                              if (task.due.isNotEmpty)
+                                _MetaBadge(
+                                  icon: LucideIcons.calendar,
+                                  text: task.due == today
+                                      ? strings.today
+                                      : _formatShortDue(task.due, task.startTime),
+                                  fg: isOverdue ? t.statusRed : t.text2,
+                                  bg: isOverdue ? t.statusRedSoft : t.bgSubtle,
+                                ),
+                              if (!showFlowBtn && st != 'todo' && st != 'done')
+                                _MetaBadge(
+                                  text: strings.statusLabel(st),
+                                  fg: t.accent,
+                                  bg: t.accentSoft,
+                                ),
+                            ],
+                          ),
+                          // 看板视图：卡底状态流转按钮组（对齐 PWA showFlowBtn 分支）
+                          if (showFlowBtn && onSetStatus != null) ...[
+                            const SizedBox(height: 8),
+                            Container(
+                              padding: const EdgeInsets.only(top: 8),
+                              decoration: BoxDecoration(
+                                border: Border(top: BorderSide(color: t.hairlineSoft, width: 0.5)),
+                              ),
+                              child: Wrap(
+                                spacing: 4,
+                                runSpacing: 4,
+                                children: kTaskStatusOrder.where((target) => target != st).map((target) {
+                                  final idx = kTaskStatusOrder.indexOf(st);
+                                  final next = idx >= 0 && idx + 1 < kTaskStatusOrder.length
+                                      ? kTaskStatusOrder[idx + 1]
+                                      : null;
+                                  final isNext = target == next;
+                                  return InkWell(
+                                    borderRadius: BorderRadius.circular(7),
+                                    onTap: () => onSetStatus!(target),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: isNext ? t.accentSoft : t.bgSubtle,
+                                        borderRadius: BorderRadius.circular(7),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          if (isNext) ...[
+                                            Icon(LucideIcons.arrowRight, size: 11, color: t.accent),
+                                            const SizedBox(width: 2),
+                                          ],
+                                          Text(
+                                            strings.statusLabel(target),
+                                            style: TextStyle(
+                                              color: isNext ? t.accent : t.text3,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
                               ),
                             ),
                           ],
-                        ),
-                      ],
-                    ],
-                  ),
-                  if (secondary.isNotEmpty) ...[
-                    const SizedBox(height: 3),
-                    Text(
-                      secondary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: task.done ? t.text4 : t.text3,
-                        fontSize: 12.5,
-                        height: 1.4,
+                        ],
                       ),
                     ),
                   ],
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      _MetaBadge(
-                        text: 'P${task.prio}',
-                        fg: pColor,
-                        bg: pColor.withValues(alpha: 0.14),
-                      ),
-                      if (task.status != 'todo' && !task.done)
-                        _MetaBadge(
-                          text: strings.statusLabel(task.status),
-                          fg: t.accent,
-                          bg: t.accentSoft,
-                        ),
-                      if (task.due.isNotEmpty)
-                        _MetaBadge(
-                          icon: LucideIcons.calendar,
-                          text: task.due == today
-                              ? strings.today
-                              : _formatShortDue(task.due, task.startTime),
-                          fg: isOverdue ? t.statusRed : t.text2,
-                          bg: isOverdue ? t.statusRedSoft : t.bgSubtle,
-                        ),
-                      if (project != null)
-                        _MetaBadge(
-                          text: project!.name,
-                          fg: projectColorToFlutter(project!.color),
-                          bg: projectColorToFlutter(project!.color).withValues(alpha: 0.14),
-                        ),
-                    ],
-                  ),
-                ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -781,23 +875,29 @@ class _TaskRowCard extends StatelessWidget {
 }
 
 class _MetaBadge extends StatelessWidget {
-  const _MetaBadge({required this.text, required this.fg, required this.bg, this.icon});
+  const _MetaBadge({required this.text, required this.fg, required this.bg, this.icon, this.dot});
 
   final String text;
   final Color fg;
   final Color bg;
   final IconData? icon;
 
+  /// 项目前缀色点（对齐 PWA 项目胶囊：色点 + 名称）
+  final Color? dot;
+
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(6)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (icon != null) ...[
-            Icon(icon, size: 10.5, color: fg),
+          if (dot != null) ...[
+            Container(width: 6, height: 6, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
+            const SizedBox(width: 4),
+          ] else if (icon != null) ...[
+            Icon(icon, size: 11, color: fg),
             const SizedBox(width: 4),
           ],
           Text(text, style: TextStyle(color: fg, fontSize: 11, fontWeight: FontWeight.w600)),
@@ -831,8 +931,14 @@ class _TasksViewSwitch extends StatelessWidget {
       borderRadius: BorderRadius.circular(13),
       blur: 14,
       showShadow: false,
-      tint: t.bgCard.withValues(alpha: isDark ? 0.52 : 0.65),
+      // 对齐 PWA `.ap-lg.ap-lg-field`：桌面/浅色取 `--field`（白色 45%）、深色取 `--field`（黑蓝 48%），
+      // 不再用 `bgCard`（那是卡片纸面，不是字段玻璃）
+      tint: isDark
+          ? const Color(0xFF080D13).withValues(alpha: 0.48)
+          : Colors.white.withValues(alpha: 0.45),
       padding: const EdgeInsets.all(3),
+      // 顶部 1px 内高光（`.ap-lg` 的 inset 0 1px 0）
+      showTopHighlight: true,
       child: SizedBox(
         height: 38,
         child: LayoutBuilder(
@@ -918,7 +1024,9 @@ class _BoardPager extends StatefulWidget {
 }
 
 class _BoardPagerState extends State<_BoardPager> {
-  late final PageController _controller = PageController(viewportFraction: 0.88);
+  // 对齐 PWA 看板分页器：每页 100% 宽（flex: 0 0 100% + padding 0 16px），
+  // 不再用 0.88 露出邻页（Playwright 对比中 Flutter 列宽比 PWA 窄一圈即为该差异）
+  late final PageController _controller = PageController(viewportFraction: 1.0);
   int _current = 0;
 
   @override
@@ -957,7 +1065,8 @@ class _BoardPagerState extends State<_BoardPager> {
                   );
                 },
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(6, 4, 6, 8),
+                  // 与列表 / TAB 栏同宽：左右 16（对齐 PWA 页容器 padding: '0 16px'）
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                   child: widget.pageBuilder(context, i),
                 ),
               );
@@ -1002,16 +1111,21 @@ class _BoardPagerState extends State<_BoardPager> {
 }
 
 /// 状态看板：4 个状态（待办 / 进行中 / 待确认 / 已完成）各占一页，整屏一列、左右滑动切换。
+///
+/// 列内卡片与列表视图共用 [_TaskRowCard]（勾选环 / 标签胶囊 / 状态流转按钮组一致），
+/// 排序与空态文案对齐 PWA `renderStatusColumn`（prio 升序 + updatedAt 降序，空态「暂无任务」）。
 class _StatusBoardPager extends StatelessWidget {
   const _StatusBoardPager({
     required this.activeTasks,
     required this.projectById,
+    required this.today,
     required this.s,
     required this.notifier,
   });
 
   final List<Task> activeTasks;
   final Map<String, Project> projectById;
+  final String today;
   final AnchorStrings s;
   final WorkbenchNotifier notifier;
 
@@ -1022,10 +1136,14 @@ class _StatusBoardPager extends StatelessWidget {
       itemCount: kTaskStatusOrder.length,
       pageBuilder: (context, colIdx) {
         final st = kTaskStatusOrder[colIdx];
-        final colTasks = activeTasks.where((e) => e.status == st).toList();
-        final nextStatus = colIdx + 1 < kTaskStatusOrder.length
-            ? kTaskStatusOrder[colIdx + 1]
-            : null;
+        // 对齐 PWA：先按状态过滤，再按 prio 升序 / updatedAt 降序排（列表视图的排序口径不能直接套用，
+        // 这里显式重排，避免看板列内出现优先级乱序）
+        final colTasks = activeTasks.where((e) => e.status == st).toList()
+          ..sort((a, b) {
+            final pc = a.prio.compareTo(b.prio);
+            if (pc != 0) return pc;
+            return b.updatedAt.compareTo(a.updatedAt);
+          });
         return Container(
           decoration: BoxDecoration(
             color: t.bgCardSolid,
@@ -1036,7 +1154,7 @@ class _StatusBoardPager extends StatelessWidget {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 9),
                 child: Row(
                   children: [
                     Text(
@@ -1051,59 +1169,32 @@ class _StatusBoardPager extends StatelessWidget {
               Divider(height: 1, color: t.hairlineSoft),
               Expanded(
                 child: colTasks.isEmpty
-                    ? Center(
-                        child: Text(
-                          s.t('暂无待办', 'No tasks'),
-                          style: TextStyle(color: t.text4, fontSize: 12.5),
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 36),
+                        child: Center(
+                          child: Text(
+                            s.t('暂无任务', 'No tasks'),
+                            style: TextStyle(color: t.text4, fontSize: 12.5),
+                          ),
                         ),
                       )
                     : ListView.separated(
-                        padding: const EdgeInsets.all(10),
+                        padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
                         itemCount: colTasks.length,
                         separatorBuilder: (_, _) => const SizedBox(height: 8),
                         itemBuilder: (_, i) {
                           final task = colTasks[i];
-                          final proj = projectById[task.projectId];
-                          return InkWell(
-                            borderRadius: BorderRadius.circular(12),
+                          return _TaskRowCard(
+                            task: task,
+                            project: projectById[task.projectId],
+                            today: today,
+                            strings: s,
+                            showFlowBtn: true,
+                            onSetStatus: (target) => notifier.setTaskStatus(task.id, target),
+                            onToggle: () => notifier.toggleTaskDone(task.id),
                             onTap: () => showAnchorPage<void>(
                               context: context,
                               builder: (_) => TaskEditorSheet(initialTask: task),
-                            ),
-                            child: Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: t.surface,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: t.hairlineSoft),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    task.title,
-                                    style: TextStyle(color: t.text1, fontSize: 13.5, fontWeight: FontWeight.w500),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Row(
-                                    children: [
-                                      Text(
-                                        'P${task.prio}${proj != null ? ' · ${proj.name}' : ''}',
-                                        style: TextStyle(color: t.text3, fontSize: 11),
-                                      ),
-                                      const Spacer(),
-                                      if (nextStatus != null)
-                                        InkWell(
-                                          onTap: () => notifier.setTaskStatus(task.id, nextStatus),
-                                          child: Text(
-                                            '→ ${s.statusLabel(nextStatus)}',
-                                            style: TextStyle(color: t.accent, fontSize: 11, fontWeight: FontWeight.w700),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ],
-                              ),
                             ),
                           );
                         },
@@ -1164,31 +1255,34 @@ class _ProjectBoardPager extends StatelessWidget {
           child: Column(
             children: [
               Container(
-                height: 3,
+                height: 2,
                 decoration: BoxDecoration(
                   color: c,
                   borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
                 child: Row(
                   children: [
                     Container(width: 8, height: 8, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
-                    const SizedBox(width: 7),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         s.t('未分组', 'Ungrouped'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: t.text1, fontSize: 14.5, fontWeight: FontWeight.w700),
+                        style: TextStyle(color: t.text1, fontSize: 14, fontWeight: FontWeight.w600),
                       ),
                     ),
-                    Text('${ungrouped.length}', style: TextStyle(color: t.text3, fontSize: 12)),
+                    Text(
+                      '${ungrouped.length}',
+                      style: TextStyle(color: t.text2, fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
                   ],
                 ),
               ),
-              Expanded(child: _buildTaskList(context, ungrouped)),
+              Expanded(child: _buildTaskList(context, ungrouped, c, showStatusChip: false)),
             ],
           ),
         );
@@ -1202,6 +1296,18 @@ class _ProjectBoardPager extends StatelessWidget {
     final doneCount = colTasks.where((e) => e.done).length;
     final ratio = colTasks.isEmpty ? 0.0 : doneCount / colTasks.length;
 
+    // 排序对齐 PWA：未完成在前 → 优先级升序 → 截止日期升序
+    final sorted = [...colTasks]..sort((a, b) {
+        final ad = a.done ? 1 : 0;
+        final bd = b.done ? 1 : 0;
+        if (ad != bd) return ad - bd;
+        final pc = a.prio.compareTo(b.prio);
+        if (pc != 0) return pc;
+        final adue = a.due.isEmpty ? '9999-99-99' : a.due;
+        final bdue = b.due.isEmpty ? '9999-99-99' : b.due;
+        return adue.compareTo(bdue);
+      });
+
     return Container(
       decoration: BoxDecoration(
         color: t.bgCardSolid,
@@ -1211,30 +1317,38 @@ class _ProjectBoardPager extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
+          // 2px 项目色纯色顶线（对齐 PWA 项目看板列头）
           Container(
-            height: 3,
+            height: 2,
             decoration: BoxDecoration(
               color: pColor,
               borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 10, 8, 6),
+            padding: const EdgeInsets.fromLTRB(12, 12, 8, 10),
             child: Row(
               children: [
-                Container(width: 8, height: 8, decoration: BoxDecoration(color: pColor, shape: BoxShape.circle)),
-                const SizedBox(width: 7),
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(color: pColor, borderRadius: BorderRadius.circular(2)),
+                ),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     proj.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: t.text1, fontSize: 14.5, fontWeight: FontWeight.w700),
+                    style: TextStyle(color: t.text1, fontSize: 14, fontWeight: FontWeight.w600),
                   ),
                 ),
-                Text('$doneCount/${colTasks.length}', style: TextStyle(color: t.text3, fontSize: 12)),
+                Text(
+                  '$doneCount/${colTasks.length}',
+                  style: TextStyle(color: t.text2, fontSize: 12, fontWeight: FontWeight.w700),
+                ),
                 IconButton(
-                  icon: Icon(LucideIcons.trash2, size: 14, color: t.text4),
+                  icon: Icon(LucideIcons.trash2, size: 14, color: t.statusRed),
                   constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                   padding: EdgeInsets.zero,
                   onPressed: () async {
@@ -1253,75 +1367,141 @@ class _ProjectBoardPager extends StatelessWidget {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(4),
               child: LinearProgressIndicator(
                 value: ratio,
-                minHeight: 4,
-                backgroundColor: t.bgSubtle,
-                valueColor: AlwaysStoppedAnimation<Color>(pColor),
+                minHeight: 3,
+                backgroundColor: t.line,
+                // 对齐 PWA：完成即全绿，否则用项目色
+                valueColor: AlwaysStoppedAnimation<Color>(
+                  ratio >= 1.0 && colTasks.isNotEmpty ? t.statusGreen : pColor,
+                ),
               ),
             ),
           ),
-          const SizedBox(height: 8),
-          Expanded(child: _buildTaskList(context, colTasks)),
-          TextButton.icon(
-            onPressed: () => showAnchorPage<void>(
+          Expanded(child: _buildTaskList(context, sorted, pColor)),
+          // 列底：在该项目下新建待办（按钮文字取项目色，对齐 PWA）
+          InkWell(
+            onTap: () => showAnchorPage<void>(
               context: context,
               builder: (_) => TaskEditorSheet(initialProjectId: proj.id),
             ),
-            icon: Icon(LucideIcons.plus, size: 15, color: t.accent),
-            label: Text(s.newTask, style: TextStyle(color: t.accent, fontSize: 12.5)),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 10),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: t.hairlineSoft, width: 0.5)),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(LucideIcons.plus, size: 14, color: pColor),
+                  const SizedBox(width: 4),
+                  Text(s.newTask, style: TextStyle(color: pColor, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                ],
+              ),
+            ),
           ),
         ],
       ),
     );
   }
 
-  /// 列内纵向滚动任务卡：点击打开编辑、勾选圆圈切换完成状态（交互保持原样）
-  Widget _buildTaskList(BuildContext context, List<Task> colTasks) {
+  /// 列内纵向滚动紧凑任务行（对齐 PWA `renderProjectColumn` 内联行）：
+  /// 勾选环用**项目色**（而非优先级色），背景 bgSubtle，圆角 9，非待办态显示状态胶囊。
+  Widget _buildTaskList(BuildContext context, List<Task> colTasks, Color pColor, {bool showStatusChip = true}) {
     final t = context.tokens;
+    if (colTasks.isEmpty) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 18),
+            decoration: BoxDecoration(
+              color: t.bgSubtle,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              s.t('暂无关联待办，点下方「新建待办」添加', 'No tasks yet. Tap "New Task" below.'),
+              textAlign: TextAlign.center,
+              style: TextStyle(color: t.text3, fontSize: 12),
+            ),
+          ),
+        ],
+      );
+    }
     return ListView.separated(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+      padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
       itemCount: colTasks.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      separatorBuilder: (_, _) => const SizedBox(height: 6),
       itemBuilder: (_, i) {
         final task = colTasks[i];
+        final st = task.status.isEmpty ? (task.done ? 'done' : 'todo') : task.status;
         return InkWell(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(9),
           onTap: () => showAnchorPage<void>(
             context: context,
             builder: (_) => TaskEditorSheet(initialTask: task),
           ),
           child: Container(
-            padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
             decoration: BoxDecoration(
-              color: t.surface,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: t.hairlineSoft),
+              color: t.bgSubtle,
+              borderRadius: BorderRadius.circular(9),
             ),
             child: Row(
               children: [
                 GestureDetector(
                   onTap: () => notifier.toggleTaskDone(task.id),
-                  child: Icon(
-                    task.done ? LucideIcons.circleCheck : LucideIcons.circle,
-                    size: 17,
-                    color: task.done ? t.accent : prioColor(task.prio, t),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    task.title,
-                    style: TextStyle(
-                      color: task.done ? t.text3 : t.text1,
-                      fontSize: 13.5,
-                      decoration: task.done ? TextDecoration.lineThrough : null,
+                  behavior: HitTestBehavior.opaque,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 6, top: 2, bottom: 2),
+                    child: Container(
+                      width: 16,
+                      height: 16,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: task.done ? pColor : Colors.transparent,
+                        border: Border.all(color: pColor, width: 1.5),
+                      ),
+                      child: task.done
+                          ? Icon(LucideIcons.check, size: 10, color: t.statusGreenInk)
+                          : null,
                     ),
                   ),
                 ),
+                Expanded(
+                  child: Text(
+                    task.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: t.text1,
+                      fontSize: 13,
+                      height: 1.35,
+                      decoration: task.done ? TextDecoration.lineThrough : null,
+                      decorationColor: t.text1,
+                    ),
+                  ),
+                ),
+                // 对齐 PWA：项目看板紧凑行不显示状态胶囊，未分组列也不显示
+                if (showStatusChip && !task.done && st != 'todo') ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: t.accentSoft,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      s.statusLabel(st),
+                      style: TextStyle(color: t.accent, fontSize: 10.5, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

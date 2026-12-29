@@ -118,20 +118,20 @@ class _NoteEditorSheetState extends ConsumerState<NoteEditorSheet> {
                     onPressed: () => setState(() => _preview = !_preview),
                     child: Text(_preview ? s.source : s.preview, style: TextStyle(color: t.accent)),
                   ),
-                if (widget.initialNote != null)
+                // 删除入口只在编辑态出现（对齐 PWA `NoteEditorDrawer`）
+                if (widget.initialNote != null && _editing)
                   IconButton(
                     icon: Icon(LucideIcons.trash2, size: 18, color: t.statusRed),
                     tooltip: s.delete,
                     onPressed: () => _confirmDelete(s),
                   ),
                 if (!_editing)
-                  // 编辑入口：v1.9.8 起纯图标（36×36 立体方形，与关闭 / 删除按钮同规格）
+                  // 编辑入口：v1.9.8 起纯图标（36×36 立体方形，与关闭按钮同规格）。
+                  // 对齐 PWA `.m-iconbtn` 中立态：卡片渐变底 + `--text-2` 图标，不用强调色块。
                   AnchorSquareIconButton(
                     icon: LucideIcons.pencil,
                     tooltip: s.edit,
                     iconSize: 18,
-                    iconColor: t.accent,
-                    backgroundColor: t.accentSoft,
                     onTap: () {
                       HapticTap.tap();
                       setState(() => _editing = true);
