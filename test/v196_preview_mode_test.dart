@@ -127,8 +127,9 @@ void main() {
       // 不再出现编辑态的文本输入框
       expect(find.byType(TextField), findsNothing, reason: '预览态不应出现任何输入框/软键盘');
       expect(find.text('保存'), findsNothing);
-      // 右上角有「编辑」入口
-      expect(find.text('编辑'), findsOneWidget);
+      // 右上角有编辑入口（v1.9.8 起纯铅笔图标，不再带文字）
+      expect(find.byIcon(LucideIcons.pencil), findsOneWidget);
+      expect(find.text('编辑'), findsNothing);
     });
 
     testWidgets('预览态点「编辑」才切到编辑表单，并出现保存按钮', (tester) async {
@@ -141,7 +142,7 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 50));
 
-      await tester.tap(find.text('编辑'));
+      await tester.tap(find.byIcon(LucideIcons.pencil));
       await tester.pump(const Duration(milliseconds: 50));
 
       expect(find.text('编辑待办'), findsOneWidget);
@@ -161,7 +162,7 @@ void main() {
       expect(find.text('新建待办'), findsOneWidget);
       expect(find.byType(TextField), findsWidgets);
       expect(find.text('保存'), findsOneWidget);
-      expect(find.text('编辑'), findsNothing);
+      expect(find.byIcon(LucideIcons.pencil), findsNothing);
     });
 
     testWidgets('删除待办需二次确认，取消后不删除', (tester) async {
@@ -204,7 +205,9 @@ void main() {
       expect(find.text('随手记详情'), findsOneWidget);
       expect(find.textContaining('想法'), findsOneWidget, reason: 'Markdown 正文应被渲染');
       expect(find.byType(TextField), findsNothing, reason: '预览态不应出现输入框');
-      expect(find.text('编辑'), findsOneWidget);
+      // 编辑入口为纯铅笔图标（v1.9.8），不再有文字
+      expect(find.byIcon(LucideIcons.pencil), findsOneWidget);
+      expect(find.text('编辑'), findsNothing);
       expect(find.text('保存'), findsNothing);
     });
 
@@ -218,7 +221,7 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 50));
 
-      await tester.tap(find.text('编辑'));
+      await tester.tap(find.byIcon(LucideIcons.pencil));
       await tester.pump(const Duration(milliseconds: 50));
 
       expect(find.text('编辑随手记'), findsOneWidget);

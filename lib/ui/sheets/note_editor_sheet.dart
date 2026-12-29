@@ -125,19 +125,17 @@ class _NoteEditorSheetState extends ConsumerState<NoteEditorSheet> {
                     onPressed: () => _confirmDelete(s),
                   ),
                 if (!_editing)
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: t.accent,
-                      foregroundColor: t.accentInk,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                    ),
-                    onPressed: () {
+                  // 编辑入口：v1.9.8 起纯图标（36×36 立体方形，与关闭 / 删除按钮同规格）
+                  AnchorSquareIconButton(
+                    icon: LucideIcons.pencil,
+                    tooltip: s.edit,
+                    iconSize: 18,
+                    iconColor: t.accent,
+                    backgroundColor: t.accentSoft,
+                    onTap: () {
                       HapticTap.tap();
                       setState(() => _editing = true);
                     },
-                    icon: const Icon(LucideIcons.pencil, size: 15),
-                    label: Text(s.edit),
                   )
                 else
                   FilledButton(
