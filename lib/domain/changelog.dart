@@ -77,6 +77,18 @@ String changelogTypeLabel(String type, String lang) =>
 /// 更新日志（按版本倒序，首项为当前版本）。
 const List<ChangelogEntry> kChangelog = <ChangelogEntry>[
   ChangelogEntry(
+    version: '1.9.9',
+    date: '2026-12-29',
+    title: '复盘三卡可点击跳转 + 文档统计与排序对齐 PC 端',
+    titleEn: 'Tappable review cards + doc count and ordering aligned with PC',
+    items: <ChangelogItem>[
+      ChangelogItem(type: 'feat', text: '复盘页「已完成待办明细」「新建待办明细」「知识库文档记录」三张卡片支持点击：待办打开对应详情编辑，文档打开阅读页', textEn: 'All three review detail cards (completed tasks, new tasks, knowledge-base docs) are now tappable: tasks open their editor, docs open the reader'),
+      ChangelogItem(type: 'fix', text: '修复复盘文档统计比 PC 端多出归档文档的问题：自动生成的「复盘/」「Reviews/」归档文档不再计入文档数与明细', textEn: 'Fix the review document count exceeding PC: auto-generated review archive docs are excluded from both the count and the doc list'),
+      ChangelogItem(type: 'fix', text: '复盘页与知识库文档记录排序对齐 PC 端：同步时用提交历史还原每篇文档的最后变更时间，按更新时间降序展示，同时间按路径升序保证顺序稳定', textEn: 'Review and document ordering now matches PC: sync reconstructs each document last-modified time from commit history and sorts by update time descending with path ascending as a stable tie-breaker'),
+      ChangelogItem(type: 'opt', text: '与 PWA 版本号统一为 1.9.9', textEn: 'Aligned version number with PWA at 1.9.9'),
+    ],
+  ),
+  ChangelogEntry(
     version: '1.9.8',
     date: '2026-12-29',
     title: '界面细节对齐 PWA + 空目录与空正文同步修复 + 复盘文档统计修复',
