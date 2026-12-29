@@ -5,6 +5,7 @@ import 'package:anchor_mobile/domain/types.dart';
 import 'package:anchor_mobile/theme/anchor_tokens.g.dart';
 import 'package:anchor_mobile/l10n/strings.dart';
 import 'package:anchor_mobile/store/workbench_notifier.dart';
+import 'package:anchor_mobile/ui/sheets/doc_reader_sheet.dart';
 import 'package:anchor_mobile/ui/sheets/task_editor_sheet.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
@@ -472,7 +473,12 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
                   final title = _docBaseTitle(doc.name.isEmpty ? doc.relPath.split('/').last : doc.name);
                   final parentDir = _docParentDir(doc.relPath);
                   final timeStr = _formatItemTime(doc.updatedAt, isSingleDay);
-                  return Padding(
+                  return InkWell(
+                    onTap: () => showAnchorPage<void>(
+                      context: context,
+                      builder: (_) => DocReaderPage(relPath: doc.relPath),
+                    ),
+                    child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 5),
                     child: Row(
                       children: [
@@ -515,6 +521,7 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
                           Text(timeStr, style: TextStyle(color: t.text3, fontSize: 11)),
                         ],
                       ],
+                    ),
                     ),
                   );
                 }),
