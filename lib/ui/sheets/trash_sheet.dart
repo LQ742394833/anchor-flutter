@@ -22,7 +22,8 @@ class TrashSheet extends ConsumerWidget {
     final total = deletedTasks.length + deletedNotes.length;
 
     // 全屏页（v1.9.6）：去掉原先写死的 72% 高度，改为占满整页。
-    // v1.9.7：顶栏改用 AnchorPageHeader 固定居中，标题不再被右上角「清空」按钮挤偏
+    // v1.9.7：顶栏改用 AnchorPageHeader 固定居中，标题不再被右上角「清空」按钮挤偏。
+    // v1.12.0：右上角清空入口改为纯图标按钮（与 PWA 对齐），保留二次确认。
     return AnchorPageScaffold(
       child: Column(
         children: [
@@ -33,9 +34,14 @@ class TrashSheet extends ConsumerWidget {
               onTap: () => Navigator.of(context).pop(),
             ),
             title: s.t('回收站（$total）', 'Trash ($total)'),
+            // 右上角纯图标清空入口（仅回收站非空时显示）：点击后必须二次确认，避免误触
             trailing: total > 0
-                ? TextButton(
-                    onPressed: () async {
+                ? AnchorSquareIconButton(
+                    icon: LucideIcons.trash2,
+                    tooltip: s.t('清空回收站', 'Empty Trash'),
+                    backgroundColor: t.statusRedSoft,
+                    iconColor: t.statusRed,
+                    onTap: () async {
                       final ok = await showAnchorConfirm(
                         context: context,
                         title: s.t('清空回收站', 'Empty Trash'),
@@ -46,7 +52,6 @@ class TrashSheet extends ConsumerWidget {
                       );
                       if (ok) await notifier.emptyTrash();
                     },
-                    child: Text(s.t('清空', 'Empty'), style: TextStyle(color: t.statusRed)),
                   )
                 : null,
           ),

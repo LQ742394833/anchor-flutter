@@ -77,6 +77,16 @@ String changelogTypeLabel(String type, String lang) =>
 /// 更新日志（按版本倒序，首项为当前版本）。
 const List<ChangelogEntry> kChangelog = <ChangelogEntry>[
   ChangelogEntry(
+    version: '1.12.1',
+    date: '2026-12-30',
+    title: '回收站清空按钮移至右上角（纯图标 + 二次确认）',
+    titleEn: 'Trash empty action moved to top-right (icon-only + confirmation)',
+    items: <ChangelogItem>[
+      ChangelogItem(type: 'opt', text: '回收站「清空」入口改为顶栏右上角 36×36 红色纯图标按钮，仅在回收站非空时显示，点击后仍需二次确认，与 PWA 端一致', textEn: 'Moved the Empty Trash action to a 36x36 red icon-only button in the top-right header (shown only when trash is non-empty), still requiring confirmation, matching PWA'),
+      ChangelogItem(type: 'opt', text: '与 PWA 版本号统一为 1.12.1', textEn: 'Aligned version number with PWA at 1.12.1'),
+    ],
+  ),
+  ChangelogEntry(
     version: '1.12.0',
     date: '2026-12-30',
     title: '导航样式实时预览卡 + 悬浮球双环反向光弧与星轨螺旋展开',
