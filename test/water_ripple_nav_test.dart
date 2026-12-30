@@ -1,11 +1,13 @@
 import 'dart:math' as math;
 
+import 'package:anchor_mobile/l10n/strings.dart';
 import 'package:anchor_mobile/storage/prefs_store.dart';
 import 'package:anchor_mobile/theme/anchor_tokens.g.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/assistive_touch_nav.dart';
 import 'package:anchor_mobile/ui/widgets/liquid_capsule_nav_bar.dart';
 import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
+import 'package:anchor_mobile/ui/widgets/nav_style_preview.dart';
 import 'package:anchor_mobile/ui/widgets/water_ripple_nav_bar.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -854,6 +856,191 @@ void main() {
       final flatDeco = flatThumb.decoration! as BoxDecoration;
       expect(flatDeco.gradient, isNull);
       expect(flatDeco.boxShadow, isNull);
+    });
+  });
+
+  group('NavStylePreview 设置页实时可交互预览卡', () {
+    testWidgets('三模式（wave / capsule / assistive）渲染、点击试手感与 pure-print 退化均无溢出', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      Widget wrapPreview(String navStyle, {String skinId = 'nautical', Brightness b = Brightness.dark}) {
+        final prefs = UiPrefs(
+          themeMode: b == Brightness.dark ? 'dark' : 'light',
+          skinId: skinId,
+          accentId: 'green',
+          navStyle: navStyle,
+        );
+        return MaterialApp(
+          theme: buildAnchorThemeData(prefs: prefs, brightness: b),
+          home: Scaffold(
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: NavStylePreview(
+                  navStyle: navStyle,
+                  strings: const AnchorStrings('zh'),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      // 1. wave：真实三圆弧 ClipPath + 可点击 5 页签试手感
+      await tester.pumpWidget(wrapPreview(UiPrefs.navStyleWave));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey<String>('nav_preview_wave')), findsOneWidget);
+      expect(find.byType(ClipPath), findsOneWidget);
+      await tester.tap(find.text('复盘').first);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      // 2. capsule：磨砂胶囊 + 弹簧透镜 + 可点击 5 页签
+      await tester.pumpWidget(wrapPreview(UiPrefs.navStyleCapsule));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey<String>('nav_preview_capsule')), findsOneWidget);
+      await tester.tap(find.text('待办').first);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      // 3. assistive：左侧 9×42dp 贴边圆柱 + 中央圆形五宫盘 + 右下角迷你悬浮球
+      await tester.pumpWidget(wrapPreview(UiPrefs.navStyleAssistive));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey<String>('nav_preview_assistive')), findsOneWidget);
+      final pill = find.byKey(const ValueKey<String>('nav_preview_assistive_pill'));
+      expect(tester.getSize(pill).width, closeTo(9.0, 0.5));
+      expect(tester.getSize(pill).height, closeTo(42.0, 0.5));
+      expect(find.byKey(const ValueKey<String>('nav_preview_assistive_disc')), findsOneWidget);
+      final miniBall = find.byKey(const ValueKey<String>('nav_preview_assistive_ball'));
+      expect(miniBall, findsOneWidget);
+      await tester.tap(miniBall);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      // 4. pure-print 退化：去除 BackdropFilter
+      await tester.pumpWidget(
+        wrapPreview(UiPrefs.navStyleWave, skinId: 'pure-print', b: Brightness.light),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(BackdropFilter), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('AssistiveTouchNav 双环反向光弧 + 星轨螺旋旋出特效', () {
+    testWidgets('展开过程绘制双环反向光弧，5 项图标从圆心星轨旋出至 82dp 五宫且零父级重建', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      var parentBuilds = 0;
+      var selected = 2;
+
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) {
+            parentBuilds++;
+            const prefs = UiPrefs(
+              themeMode: 'dark',
+              skinId: 'nautical',
+              accentId: 'chart',
+              navStyle: UiPrefs.navStyleAssistive,
+            );
+            return MaterialApp(
+              theme: buildAnchorThemeData(prefs: prefs, brightness: Brightness.dark),
+              home: Scaffold(
+                body: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: AssistiveTouchNav(
+                        items: sampleItems,
+                        selectedIndex: selected,
+                        onSelect: (idx) => setState(() => selected = idx),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final buildsBeforeOpen = parentBuilds;
+      await tester.tap(find.byKey(const ValueKey<String>('assistive_ball_hit_target')));
+      await tester.pump(const Duration(milliseconds: 220));
+
+      // 展开中：双环反向光弧 CustomPaint 存在，且不触发父级重建
+      expect(find.byKey(const ValueKey<String>('assistive_dual_arcs')), findsOneWidget);
+      expect(parentBuilds, buildsBeforeOpen);
+
+      // 中途帧：第 0 项正处于星轨螺旋展开途中（距中心半径 < 82）
+      final stageFinder = find.byKey(const ValueKey<String>('assistive_radial_panel'));
+      final stageCenter = tester.getCenter(stageFinder);
+      final item0Mid = tester.getCenter(find.byKey(const ValueKey<String>('assistive_radial_item_0')));
+      expect((item0Mid - stageCenter).distance, lessThan(kAssistiveRadialRadius));
+
+      // 终态：5 项精确落位于 82dp 五宫，第 0 项位于正上方 -90°，零父级重建
+      await tester.pumpAndSettle();
+      expect(parentBuilds, buildsBeforeOpen);
+      for (var i = 0; i < 5; i++) {
+        final itemCenter = tester.getCenter(
+          find.byKey(ValueKey<String>('assistive_radial_item_$i')),
+        );
+        expect((itemCenter - stageCenter).distance, closeTo(kAssistiveRadialRadius, 1.0));
+      }
+      final item0Final = tester.getCenter(find.byKey(const ValueKey<String>('assistive_radial_item_0')));
+      expect(item0Final.dx, closeTo(stageCenter.dx, 1.0));
+      expect(item0Final.dy, closeTo(stageCenter.dy - kAssistiveRadialRadius, 1.0));
+    });
+
+    testWidgets('disableAnimations 开启时直接落于终态五宫无残余动画', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const prefs = UiPrefs(
+        themeMode: 'light',
+        skinId: 'pure-print',
+        accentId: 'graphite',
+        navStyle: UiPrefs.navStyleAssistive,
+      );
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(size: Size(390, 844), disableAnimations: true),
+          child: MaterialApp(
+            theme: buildAnchorThemeData(prefs: prefs, brightness: Brightness.light),
+            home: Scaffold(
+              body: Stack(
+                children: [
+                  Positioned.fill(
+                    child: AssistiveTouchNav(
+                      items: sampleItems,
+                      selectedIndex: 0,
+                      onSelect: (_) {},
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey<String>('assistive_ball_hit_target')));
+      await tester.pump();
+
+      final stageCenter = tester.getCenter(find.byKey(const ValueKey<String>('assistive_radial_panel')));
+      final item0Center = tester.getCenter(find.byKey(const ValueKey<String>('assistive_radial_item_0')));
+      expect((item0Center - stageCenter).distance, closeTo(kAssistiveRadialRadius, 1.0));
+      expect(find.byType(BackdropFilter), findsNothing);
     });
   });
 }

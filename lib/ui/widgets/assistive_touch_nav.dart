@@ -9,7 +9,7 @@ import 'package:anchor_mobile/ui/widgets/water_ripple_nav_bar.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// 模式 3 (`assistive`) 悬浮小白点 + 贴边圆柱 + 圆形五宫菜单尺寸与交互常量。
+/// 模式 3 (`assistive`) 悬浮小白点 + 贴边圆柱 + 双环星轨五宫菜单尺寸与交互常量。
 const double kAssistiveBallSize = 54.0;
 const double kAssistiveInnerRingSize = 36.0;
 const double kAssistivePillWidth = 11.0;
@@ -23,21 +23,27 @@ const double kAssistiveDefaultRightMargin = 14.0;
 const double kAssistiveDefaultBottomOffset = 150.0;
 const double kAssistiveHitWidth = 64.0;
 const double kAssistiveHitHeight = 78.0;
+const double kAssistiveStageSize = 256.0;
 const double kAssistivePanelSize = 244.0;
-const double kAssistiveRadialRadius = 80.0;
+const double kAssistiveOuterRingRadius = 122.0;
+const double kAssistiveInnerRingRadius = 40.0;
+const double kAssistiveRadialRadius = 82.0;
 const double kAssistiveRadialItemSize = 60.0;
 const double kAssistiveCenterCloseSize = 52.0;
 const Duration kAssistiveAutoTuckDelay = Duration(milliseconds: 1100);
 
 enum _AssistiveTuckSide { none, left, right }
 
-/// 模式 3 (`assistive`)：悬浮小白点 + 贴边竖向圆柱变形 + 同源滑飞绽放圆形五宫菜单。
+/// 模式 3 (`assistive`)：悬浮小白点 + 贴边竖向圆柱变形 + 「双环反向光弧 + 星轨螺旋旋出」圆形五宫菜单。
 ///
-/// 交互要点：
+/// 交互与特效要点：
 /// - 挂载在页面 `Stack` 顶层（`Positioned.fill`），空白区域完全穿透不拦截页面滚动/点击；
 /// - 54×54 液态玻璃圆球可自由拖拽至安全区任意位置；松手距左右边 <=48dp 时吸附至 8dp，
 ///   静止 1.1s 后以 480ms `easeOutExpo` 丝滑形变为 11×58dp 贴边竖向圆柱（外层保留加宽透明热区）；
-/// - 点击圆点或圆柱，244×244 圆形五宫菜单从圆点/圆柱精确视觉中心滑飞绽放，5 项错峰径向舒展。
+/// - 点击圆点或圆柱触发 560ms「双环反向光弧 + 星轨螺旋旋出」展开特效（零父级重建）：
+///   外环（r=122）顺时针 +42° 双弧汇合，内环（r=40）逆时针 -78° 双弧呼应；
+///   毛玻璃圆盘柔和浮现（scale 0.86->1.0）；5 个图标沿星轨带着 -54°->0° 旋角螺旋旋出至 82dp 五宫；
+///   中央关闭键同步 scale(0.35->1.0) + -135°->0° 逆向旋出；收起 240ms 利落缩回。
 class AssistiveTouchNav extends StatefulWidget {
   const AssistiveTouchNav({
     super.key,
@@ -61,7 +67,6 @@ class AssistiveTouchNav extends StatefulWidget {
 class _AssistiveTouchNavState extends State<AssistiveTouchNav>
     with SingleTickerProviderStateMixin {
   late final AnimationController _menuController;
-  late final CurvedAnimation _menuCurve;
 
   Timer? _tuckTimer;
   bool _positionInitialized = false;
@@ -71,11 +76,9 @@ class _AssistiveTouchNavState extends State<AssistiveTouchNav>
   _AssistiveTuckSide _tuckSide = _AssistiveTuckSide.none;
   bool _menuOpen = false;
 
-  // 当前布局尺寸缓存，用于拖拽边界、吸附与菜单同源飞出向量计算
   Size _viewport = Size.zero;
   EdgeInsets _safePadding = EdgeInsets.zero;
 
-  // 圆形五宫菜单展开时锁定的目标中心与飞行起点偏移
   Offset _panelTargetCenter = Offset.zero;
   Offset _panelFromDelta = Offset.zero;
 
@@ -84,20 +87,14 @@ class _AssistiveTouchNavState extends State<AssistiveTouchNav>
     super.initState();
     _menuController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 480),
-      reverseDuration: const Duration(milliseconds: 340),
-    );
-    _menuCurve = CurvedAnimation(
-      parent: _menuController,
-      curve: Curves.easeOutExpo,
-      reverseCurve: Curves.easeInCubic,
+      duration: const Duration(milliseconds: 560),
+      reverseDuration: const Duration(milliseconds: 240),
     );
   }
 
   @override
   void dispose() {
     _tuckTimer?.cancel();
-    _menuCurve.dispose();
     _menuController.dispose();
     super.dispose();
   }
@@ -211,13 +208,13 @@ class _AssistiveTouchNavState extends State<AssistiveTouchNav>
     _cancelTuckTimer();
 
     final origin = _currentVisualCenter();
-    const halfPanel = kAssistivePanelSize / 2.0;
-    final minCx = math.min(_viewport.width / 2.0, halfPanel + 20.0);
-    final maxCx = math.max(_viewport.width / 2.0, _viewport.width - halfPanel - 20.0);
+    const halfStage = kAssistiveStageSize / 2.0;
+    final minCx = math.min(_viewport.width / 2.0, halfStage + 14.0);
+    final maxCx = math.max(_viewport.width / 2.0, _viewport.width - halfStage - 14.0);
     final targetCx = (_viewport.width / 2.0).clamp(minCx, maxCx);
 
-    final minCy = _safePadding.top + kToolbarHeight + halfPanel + 16.0;
-    final maxCy = _viewport.height - _safePadding.bottom - halfPanel - 28.0;
+    final minCy = _safePadding.top + kToolbarHeight + halfStage + 12.0;
+    final maxCy = _viewport.height - _safePadding.bottom - halfStage - 24.0;
     final targetCy = minCy <= maxCy
         ? origin.dy.clamp(minCy, maxCy)
         : (_viewport.height / 2.0);
@@ -236,7 +233,7 @@ class _AssistiveTouchNavState extends State<AssistiveTouchNav>
       if (disableAnimations) {
         _menuController.value = 1.0;
       } else {
-        _menuController.forward();
+        _menuController.forward(from: 0.0);
       }
     } else {
       if (disableAnimations) {
@@ -308,21 +305,31 @@ class _AssistiveTouchNavState extends State<AssistiveTouchNav>
           return Stack(
             clipBehavior: Clip.none,
             children: [
-              // 1. 遮罩 + 同源滑飞绽放圆形五宫菜单（仅在展开/收起动画中渲染，零空转开销）
+              // 1. 遮罩 + 双环反向光弧 + 星轨螺旋旋出圆形五宫菜单（零父级重建）
               AnimatedBuilder(
                 animation: _menuController,
                 builder: (context, _) {
                   if (_menuController.isDismissed && !_menuOpen) {
                     return const SizedBox.shrink();
                   }
-                  final progress = _menuCurve.value.clamp(0.0, 1.0);
-                  final panelOpacity = (progress * 1.35).clamp(0.0, 1.0);
-                  final panelScale = 0.22 + 0.78 * progress;
-                  final offset = Offset(
-                    _panelFromDelta.dx * (1.0 - progress),
-                    _panelFromDelta.dy * (1.0 - progress),
-                  );
-                  final blurSigma = isFlat ? 0.0 : 5.0 * progress;
+                  final rawT = _menuController.value.clamp(0.0, 1.0);
+                  final isClosing = !_menuOpen &&
+                      _menuController.status == AnimationStatus.reverse;
+                  final scrimAlpha = isClosing
+                      ? Curves.easeInCubic.transform(rawT)
+                      : Curves.easeOutCubic.transform(math.min(1.0, rawT * 1.8));
+                  final blurSigma = isFlat ? 0.0 : 5.0 * scrimAlpha;
+
+                  // 收起阶段：240ms 利落缩放淡出回悬浮球
+                  final closeEase = Curves.easeInCubic.transform(rawT);
+                  final stageOffset = isClosing
+                      ? Offset(
+                          _panelFromDelta.dx * (1.0 - closeEase),
+                          _panelFromDelta.dy * (1.0 - closeEase),
+                        )
+                      : Offset.zero;
+                  final stageScale = isClosing ? (0.45 + 0.55 * closeEase) : 1.0;
+                  final stageOpacity = isClosing ? closeEase : 1.0;
 
                   return Positioned.fill(
                     child: IgnorePointer(
@@ -337,7 +344,7 @@ class _AssistiveTouchNavState extends State<AssistiveTouchNav>
                               behavior: HitTestBehavior.opaque,
                               onTap: () => _toggleMenu(false),
                               child: Opacity(
-                                opacity: progress,
+                                opacity: scrimAlpha.clamp(0.0, 1.0),
                                 child: isFlat
                                     ? ColoredBox(
                                         color: Colors.black.withValues(alpha: 0.24),
@@ -349,7 +356,7 @@ class _AssistiveTouchNavState extends State<AssistiveTouchNav>
                                         ),
                                         child: ColoredBox(
                                           color: Colors.black.withValues(
-                                            alpha: isDark ? 0.42 : 0.24,
+                                            alpha: isDark ? 0.44 : 0.24,
                                           ),
                                         ),
                                       ),
@@ -357,23 +364,24 @@ class _AssistiveTouchNavState extends State<AssistiveTouchNav>
                             ),
                           ),
 
-                          // 244×244 圆形液态玻璃五宫圆盘
+                          // 256×256 双环反向光弧 + 244×244 毛玻璃圆盘 + 5 项星轨螺旋旋出舞台
                           Positioned(
-                            left: _panelTargetCenter.dx - kAssistivePanelSize / 2.0,
-                            top: _panelTargetCenter.dy - kAssistivePanelSize / 2.0,
-                            width: kAssistivePanelSize,
-                            height: kAssistivePanelSize,
+                            left: _panelTargetCenter.dx - kAssistiveStageSize / 2.0,
+                            top: _panelTargetCenter.dy - kAssistiveStageSize / 2.0,
+                            width: kAssistiveStageSize,
+                            height: kAssistiveStageSize,
                             child: Transform.translate(
-                              offset: offset,
+                              offset: stageOffset,
                               child: Transform.scale(
-                                scale: panelScale,
+                                scale: stageScale,
                                 child: Opacity(
-                                  opacity: panelOpacity,
-                                  child: _AssistiveRadialMenuPanel(
+                                  opacity: stageOpacity.clamp(0.0, 1.0),
+                                  child: _AssistiveDualRingOrbitalStage(
                                     key: const ValueKey<String>('assistive_radial_panel'),
                                     items: widget.items,
                                     selectedIndex: safeIndex,
-                                    controllerValue: _menuController.value,
+                                    progress: isClosing ? 1.0 : rawT,
+                                    isClosing: isClosing,
                                     disableAnimations: disableAnimations,
                                     isDark: isDark,
                                     isFlat: isFlat,
@@ -410,7 +418,7 @@ class _AssistiveTouchNavState extends State<AssistiveTouchNav>
                     opacity: _menuOpen ? 0.0 : (isTucked ? 0.84 : 1.0),
                     duration: disableAnimations
                         ? Duration.zero
-                        : const Duration(milliseconds: 260),
+                        : const Duration(milliseconds: 240),
                     curve: Curves.easeOutCubic,
                     child: Semantics(
                       button: true,
@@ -615,12 +623,14 @@ class _AssistiveBallInner extends StatelessWidget {
   }
 }
 
-class _AssistiveRadialMenuPanel extends StatelessWidget {
-  const _AssistiveRadialMenuPanel({
+/// 融合版舞台：外环顺转 + 内环逆转双光弧 + 毛玻璃圆盘浮现 + 5 项星轨螺旋旋出 + 中心键逆向旋出。
+class _AssistiveDualRingOrbitalStage extends StatelessWidget {
+  const _AssistiveDualRingOrbitalStage({
     super.key,
     required this.items,
     required this.selectedIndex,
-    required this.controllerValue,
+    required this.progress,
+    required this.isClosing,
     required this.disableAnimations,
     required this.isDark,
     required this.isFlat,
@@ -634,7 +644,8 @@ class _AssistiveRadialMenuPanel extends StatelessWidget {
 
   final List<WaterRippleNavItem> items;
   final int selectedIndex;
-  final double controllerValue;
+  final double progress;
+  final bool isClosing;
   final bool disableAnimations;
   final bool isDark;
   final bool isFlat;
@@ -648,58 +659,21 @@ class _AssistiveRadialMenuPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    const center = kAssistivePanelSize / 2.0;
+    const center = kAssistiveStageSize / 2.0; // 128.0
+    const discInset = (kAssistiveStageSize - kAssistivePanelSize) / 2.0; // 6.0
+
+    final animT = disableAnimations ? 1.0 : progress.clamp(0.0, 1.0);
+
+    // 1. 毛玻璃圆盘在双环汇合中柔和浮现：scale(0.86 -> 1.0) + opacity
+    final discRaw = ((animT - 0.10) / 0.72).clamp(0.0, 1.0);
+    final discP = disableAnimations ? 1.0 : Curves.easeOutCubic.transform(discRaw);
+    final discScale = 0.86 + 0.14 * discP;
 
     final panelFill = isFlat
         ? t.surface
-        : t.glass.withValues(alpha: isDark ? 0.86 : 0.92);
+        : t.glass.withValues(alpha: isDark ? 0.88 : 0.93);
 
-    final innerStack = Stack(
-      clipBehavior: Clip.none,
-      children: [
-        // 5 个五边形辐射 Tab 项（半径 80dp，-90° 起，带错峰 Interval 径向舒展）
-        for (var i = 0; i < items.length; i++)
-          _buildRadialItem(
-            context: context,
-            index: i,
-            total: items.length,
-            center: center,
-            item: items[i],
-            selected: i == selectedIndex,
-          ),
-
-        // 中心 52×52 关闭按钮
-        Positioned(
-          left: center - kAssistiveCenterCloseSize / 2.0,
-          top: center - kAssistiveCenterCloseSize / 2.0,
-          width: kAssistiveCenterCloseSize,
-          height: kAssistiveCenterCloseSize,
-          child: Tooltip(
-            message: closeTooltip,
-            child: Semantics(
-              button: true,
-              label: closeTooltip,
-              child: PressableScale(
-                pressedScale: 0.90,
-                onTap: onClose,
-                child: Container(
-                  key: const ValueKey<String>('assistive_radial_close'),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: t.surface.withValues(alpha: isFlat ? 1.0 : 0.90),
-                    border: Border.all(color: t.hairline, width: 1.0),
-                  ),
-                  alignment: Alignment.center,
-                  child: Icon(LucideIcons.x, size: 19, color: t.text2),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-
-    final decoratedCircle = Container(
+    final discBody = Container(
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: panelFill,
@@ -708,63 +682,151 @@ class _AssistiveRadialMenuPanel extends StatelessWidget {
           width: isFlat ? 1.25 : 1.4,
         ),
       ),
-      child: innerStack,
     );
 
-    return Container(
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        boxShadow: isFlat
-            ? null
-            : [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.48 : 0.18),
-                  blurRadius: isDark ? 48 : 36,
-                  offset: const Offset(0, 18),
+    // 2. 中央关闭键 (×)：scale(0.35 -> 1.0) + -135° -> 0° 逆向旋出（呼应内环逆转）
+    final closeRaw = ((animT - 0.12) / 0.68).clamp(0.0, 1.0);
+    final closeP = disableAnimations ? 1.0 : Curves.easeOutExpo.transform(closeRaw);
+    final closeScale = 0.35 + 0.65 * closeP;
+    final closeRotateRad = (-135.0 * (1.0 - closeP)) * math.pi / 180.0;
+    final closeOpacity = (closeP * 1.4).clamp(0.0, 1.0);
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        // Layer 1：244×244 毛玻璃圆盘（scale 0.86 -> 1.0）
+        Positioned(
+          left: discInset,
+          top: discInset,
+          width: kAssistivePanelSize,
+          height: kAssistivePanelSize,
+          child: Transform.scale(
+            scale: discScale,
+            child: Opacity(
+              opacity: discP.clamp(0.0, 1.0),
+              child: Container(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  boxShadow: isFlat
+                      ? null
+                      : [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: isDark ? 0.46 : 0.18),
+                            blurRadius: isDark ? 48 : 36,
+                            offset: const Offset(0, 18),
+                          ),
+                          BoxShadow(
+                            color: t.accent.withValues(alpha: isDark ? 0.22 : 0.14),
+                            blurRadius: 28,
+                          ),
+                        ],
                 ),
-                BoxShadow(
-                  color: t.accent.withValues(alpha: isDark ? 0.22 : 0.14),
-                  blurRadius: 26,
+                child: ClipOval(
+                  child: isFlat
+                      ? discBody
+                      : BackdropFilter(
+                          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+                          child: discBody,
+                        ),
                 ),
-              ],
-      ),
-      child: ClipOval(
-        child: isFlat
-            ? decoratedCircle
-            : BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-                child: decoratedCircle,
               ),
-      ),
+            ),
+          ),
+        ),
+
+        // Layer 2：双环反向发光弧线 CustomPainter（外环 r=122 顺转 +42°，内环 r=40 逆转 -78°）
+        if (!isClosing)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  key: const ValueKey<String>('assistive_dual_arcs'),
+                  painter: _DualCounterArcsPainter(
+                    progress: animT,
+                    accent: t.accent,
+                    flat: isFlat,
+                    disableAnimations: disableAnimations,
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+        // Layer 3：5 个菜单图标沿星轨带着 -54° -> 0° 旋角螺旋旋出到 82dp 五宫落位
+        for (var i = 0; i < items.length; i++)
+          _buildOrbitalItem(
+            context: context,
+            index: i,
+            total: items.length,
+            center: center,
+            item: items[i],
+            selected: i == selectedIndex,
+            animT: animT,
+          ),
+
+        // Layer 4：中央 52×52 关闭键（scale 0.35->1.0，rotate -135°->0°）
+        Positioned(
+          left: center - kAssistiveCenterCloseSize / 2.0,
+          top: center - kAssistiveCenterCloseSize / 2.0,
+          width: kAssistiveCenterCloseSize,
+          height: kAssistiveCenterCloseSize,
+          child: Opacity(
+            opacity: closeOpacity,
+            child: Transform.rotate(
+              angle: closeRotateRad,
+              child: Transform.scale(
+                scale: closeScale,
+                child: Tooltip(
+                  message: closeTooltip,
+                  child: Semantics(
+                    button: true,
+                    label: closeTooltip,
+                    child: PressableScale(
+                      pressedScale: 0.90,
+                      onTap: onClose,
+                      child: Container(
+                        key: const ValueKey<String>('assistive_radial_close'),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: t.surface.withValues(alpha: isFlat ? 1.0 : 0.92),
+                          border: Border.all(color: t.hairline, width: 1.0),
+                        ),
+                        alignment: Alignment.center,
+                        child: Icon(LucideIcons.x, size: 19, color: t.text2),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
-  Widget _buildRadialItem({
+  Widget _buildOrbitalItem({
     required BuildContext context,
     required int index,
     required int total,
     required double center,
     required WaterRippleNavItem item,
     required bool selected,
+    required double animT,
   }) {
     final t = context.tokens;
-    final angleDeg = -90.0 + index * (360.0 / total);
-    final angle = angleDeg * math.pi / 180.0;
-    final ix = center + kAssistiveRadialRadius * math.cos(angle);
-    final iy = center + kAssistiveRadialRadius * math.sin(angle);
 
-    // 错峰 Interval 径向舒展
-    final start = (0.08 + index * 0.06).clamp(0.0, 0.5);
-    final end = (0.64 + index * 0.08).clamp(start + 0.2, 1.0);
-    final itemT = disableAnimations
-        ? controllerValue
-        : Interval(start, end, curve: Curves.easeOutExpo).transform(controllerValue);
+    final it = ((animT - 0.10 - index * 0.032) / 0.74).clamp(0.0, 1.0);
+    final ip = disableAnimations ? 1.0 : Curves.easeOutExpo.transform(it);
+    final targetDeg = -90.0 + index * (360.0 / total);
+    final swirlOffsetDeg = -54.0 * (1.0 - ip);
+    final ang = (targetDeg + swirlOffsetDeg) * math.pi / 180.0;
+    final rad = kAssistiveRadialRadius * ip;
 
-    final radialInOffset = Offset(
-      -20.0 * math.cos(angle) * (1.0 - itemT),
-      -20.0 * math.sin(angle) * (1.0 - itemT),
-    );
-    final itemScale = 0.68 + 0.32 * itemT;
+    final ix = center + rad * math.cos(ang);
+    final iy = center + rad * math.sin(ang);
+    final itemScale = 0.45 + 0.55 * ip;
+    final itemOpacity = disableAnimations ? 1.0 : (it * 2.0).clamp(0.0, 1.0);
     final fg = selected ? t.accent : t.text2;
 
     return Positioned(
@@ -772,66 +834,63 @@ class _AssistiveRadialMenuPanel extends StatelessWidget {
       top: iy - kAssistiveRadialItemSize / 2.0,
       width: kAssistiveRadialItemSize,
       height: kAssistiveRadialItemSize,
-      child: Transform.translate(
-        offset: radialInOffset,
+      child: Opacity(
+        opacity: itemOpacity,
         child: Transform.scale(
           scale: itemScale,
-          child: Opacity(
-            opacity: itemT.clamp(0.0, 1.0),
-            child: Semantics(
-              button: true,
-              selected: selected,
-              label: item.label,
-              child: PressableScale(
-                pressedScale: 0.90,
-                onTap: () => onSelect(index),
-                child: Container(
-                  key: ValueKey<String>('assistive_radial_item_$index'),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: selected
-                        ? (isFlat ? t.accentSoft : null)
-                        : Colors.transparent,
-                    gradient: selected && !isFlat
-                        ? RadialGradient(
-                            center: const Alignment(-0.3, -0.4),
-                            radius: 1.05,
-                            colors: [orbPeak, orbBase],
-                          )
-                        : null,
-                    border: Border.all(
-                      color: selected ? orbBorder : Colors.transparent,
-                      width: 1.0,
-                    ),
-                    boxShadow: selected && !isFlat
-                        ? [
-                            BoxShadow(
-                              color: t.accent.withValues(alpha: isDark ? 0.24 : 0.16),
-                              blurRadius: 12,
-                            ),
-                          ]
-                        : null,
+          child: Semantics(
+            button: true,
+            selected: selected,
+            label: item.label,
+            child: PressableScale(
+              pressedScale: 0.90,
+              onTap: () => onSelect(index),
+              child: Container(
+                key: ValueKey<String>('assistive_radial_item_$index'),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: selected
+                      ? (isFlat ? t.accentSoft : null)
+                      : Colors.transparent,
+                  gradient: selected && !isFlat
+                      ? RadialGradient(
+                          center: const Alignment(-0.3, -0.4),
+                          radius: 1.05,
+                          colors: [orbPeak, orbBase],
+                        )
+                      : null,
+                  border: Border.all(
+                    color: selected ? orbBorder : Colors.transparent,
+                    width: 1.0,
                   ),
-                  alignment: Alignment.center,
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(item.icon, size: 19, color: fg),
-                      const SizedBox(height: 2),
-                      Text(
-                        item.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: fg,
-                          fontSize: 10.0,
-                          fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                          height: 1.05,
-                        ),
+                  boxShadow: selected && !isFlat
+                      ? [
+                          BoxShadow(
+                            color: t.accent.withValues(alpha: isDark ? 0.26 : 0.16),
+                            blurRadius: 14,
+                          ),
+                        ]
+                      : null,
+                ),
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(item.icon, size: 19, color: fg),
+                    const SizedBox(height: 2),
+                    Text(
+                      item.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: fg,
+                        fontSize: 10.0,
+                        fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                        height: 1.05,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -840,4 +899,112 @@ class _AssistiveRadialMenuPanel extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 双环反向发光弧线绘制器：
+/// - 外环（`r = 122`）：两条弧从 `-π/2` 和 `+π/2` 顺时针各绘 `π` 弧度并伴随 `+42°` 顺转汇合；
+/// - 内环（`r = 40`）：两条更细腻弧从 `-π/2` 和 `+π/2` 逆时针反方向各绘 `π` 弧度并伴随 `-78°` 逆转呼应。
+class _DualCounterArcsPainter extends CustomPainter {
+  const _DualCounterArcsPainter({
+    required this.progress,
+    required this.accent,
+    required this.flat,
+    required this.disableAnimations,
+  });
+
+  final double progress;
+  final Color accent;
+  final bool flat;
+  final bool disableAnimations;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2.0, size.height / 2.0);
+    final t = disableAnimations ? 1.0 : progress.clamp(0.0, 1.0);
+
+    // 外环（r=122）：顺时针双弧 +42° 顺转汇合
+    final outerP = disableAnimations ? 1.0 : Curves.easeOutCubic.transform(t);
+    final outerOpacity = t < 0.84
+        ? 0.94
+        : 0.94 - ((t - 0.84) / 0.16) * 0.42;
+    final outerRotRad = (42.0 * outerP) * math.pi / 180.0;
+    final outerSweep = math.pi * outerP;
+    final outerRect = Rect.fromCircle(center: center, radius: kAssistiveOuterRingRadius);
+
+    _drawDualArc(
+      canvas: canvas,
+      rect: outerRect,
+      startA: -math.pi / 2.0 + outerRotRad,
+      startB: math.pi / 2.0 + outerRotRad,
+      sweep: outerSweep,
+      strokeWidth: flat ? 1.5 : 2.0,
+      opacity: flat ? (outerOpacity * 0.72) : outerOpacity,
+      glowSigma: 3.0,
+    );
+
+    // 内环（r=40）：逆时针双弧 -78° 逆转呼应汇合
+    final innerRaw = ((t - 0.04) / 0.92).clamp(0.0, 1.0);
+    final innerP = disableAnimations ? 1.0 : Curves.easeOutCubic.transform(innerRaw);
+    if (innerP > 1e-4) {
+      final innerOpacity = t < 0.84
+          ? 0.82
+          : 0.82 - ((t - 0.84) / 0.16) * 0.46;
+      final innerRotRad = (-78.0 * innerP) * math.pi / 180.0;
+      final innerSweep = -math.pi * innerP; // 逆时针方向
+      final innerRect = Rect.fromCircle(center: center, radius: kAssistiveInnerRingRadius);
+
+      _drawDualArc(
+        canvas: canvas,
+        rect: innerRect,
+        startA: -math.pi / 2.0 + innerRotRad,
+        startB: math.pi / 2.0 + innerRotRad,
+        sweep: innerSweep,
+        strokeWidth: flat ? 1.2 : 1.6,
+        opacity: flat ? (innerOpacity * 0.65) : innerOpacity,
+        glowSigma: 2.4,
+      );
+    }
+  }
+
+  void _drawDualArc({
+    required Canvas canvas,
+    required Rect rect,
+    required double startA,
+    required double startB,
+    required double sweep,
+    required double strokeWidth,
+    required double opacity,
+    required double glowSigma,
+  }) {
+    if (sweep.abs() < 1e-4 || opacity <= 1e-4) return;
+    final clampedOp = opacity.clamp(0.0, 1.0);
+
+    if (!flat) {
+      final glowPaint = Paint()
+        ..color = accent.withValues(alpha: clampedOp * 0.44)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = strokeWidth + 2.4
+        ..strokeCap = StrokeCap.round
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, glowSigma)
+        ..isAntiAlias = true;
+      canvas.drawArc(rect, startA, sweep, false, glowPaint);
+      canvas.drawArc(rect, startB, sweep, false, glowPaint);
+    }
+
+    final corePaint = Paint()
+      ..color = accent.withValues(alpha: clampedOp)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round
+      ..isAntiAlias = true;
+    canvas.drawArc(rect, startA, sweep, false, corePaint);
+    canvas.drawArc(rect, startB, sweep, false, corePaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _DualCounterArcsPainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.accent != accent ||
+      oldDelegate.flat != flat ||
+      oldDelegate.disableAnimations != disableAnimations;
 }

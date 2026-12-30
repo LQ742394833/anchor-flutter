@@ -15,6 +15,7 @@ import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
 import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
 import 'package:anchor_mobile/ui/widgets/motion.dart';
+import 'package:anchor_mobile/ui/widgets/nav_style_preview.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -690,6 +691,11 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                     if (next == current) return;
                     notifier.updateUiPrefs((p) => p.copyWith(navStyle: next));
                   },
+                ),
+                const SizedBox(height: 12),
+                NavStylePreview(
+                  navStyle: current,
+                  strings: s,
                 ),
               ],
             ),

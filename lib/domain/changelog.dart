@@ -77,6 +77,17 @@ String changelogTypeLabel(String type, String lang) =>
 /// 更新日志（按版本倒序，首项为当前版本）。
 const List<ChangelogEntry> kChangelog = <ChangelogEntry>[
   ChangelogEntry(
+    version: '1.12.0',
+    date: '2026-12-30',
+    title: '导航样式实时预览卡 + 悬浮球双环反向光弧与星轨螺旋展开',
+    titleEn: 'Live nav style preview card + counter-rotating dual-ring orbital swirl',
+    items: <ChangelogItem>[
+      ChangelogItem(type: 'feat', text: '设置 → 外观「导航样式」下方新增实时可交互预览画布：水波底栏真实渲染三圆弧凹湾与邻项排斥，液态胶囊可点选滑块，悬浮球直观呈现全屏空间、贴边圆柱与圆形面板', textEn: 'Added a live interactive preview canvas below Navigation Style in Settings showcasing real 3-arc Wave Bar, Liquid Capsule, and Assistive Ball modes'),
+      ChangelogItem(type: 'feat', text: '悬浮球展开动效升级为「双环反向光弧 + 星轨螺旋旋出」融合版：外环双弧顺时针旋绘、内环双弧逆时针反向呼应，5 个菜单图标与中央关闭键同步沿星轨螺旋展开落位', textEn: 'Upgraded Assistive Ball expansion to counter-rotating dual-ring arcs with orbital swirl bloom for all 5 tabs and the center close button'),
+      ChangelogItem(type: 'fix', text: '同步修正内置版本号常量与更新日志对齐，并包含 v1.11.1 全圆角液态胶囊分段切换器升级', textEn: 'Synced built-in kAppVersion with changelog and included the v1.11.1 full-pill liquid segmented controls'),
+    ],
+  ),
+  ChangelogEntry(
     version: '1.11.1',
     date: '2026-12-30',
     title: '全圆角液态胶囊分段切换器 + 临界阻尼丝滑滑块动效',
