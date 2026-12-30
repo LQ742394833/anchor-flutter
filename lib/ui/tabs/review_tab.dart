@@ -343,15 +343,16 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
+                                Text(
+                                  task.title,
+                                  style: TextStyle(color: t.text1, fontSize: 13, fontWeight: FontWeight.w500),
+                                ),
+                                const SizedBox(height: 4),
                                 Wrap(
                                   spacing: 5,
                                   runSpacing: 3,
                                   crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
-                                    Text(
-                                      task.title,
-                                      style: TextStyle(color: t.text1, fontSize: 13, fontWeight: FontWeight.w500),
-                                    ),
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                                       decoration: BoxDecoration(
@@ -379,7 +380,7 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
                                 ),
                                 if (secondary.isNotEmpty)
                                   Padding(
-                                    padding: const EdgeInsets.only(top: 1),
+                                    padding: const EdgeInsets.only(top: 3),
                                     child: Text(
                                       secondary,
                                       maxLines: 1,
@@ -466,7 +467,7 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
                                   ),
                                 ),
                                 const SizedBox(width: 5),
-                                Flexible(
+                                Expanded(
                                   child: Text(
                                     task.title,
                                     maxLines: 1,
