@@ -124,7 +124,8 @@ class ReminderService {
         ),
         iOS: DarwinNotificationDetails(),
       );
-      for (final plan in plans) {
+      for (var i = 0; i < plans.length; i++) {
+        final plan = plans[i];
         final tzTime = tz.TZDateTime.from(plan.fireAt, tz.local);
         await _plugin.zonedSchedule(
           id: plan.id,
@@ -135,6 +136,10 @@ class ReminderService {
           notificationDetails: details,
           androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
         );
+        // 每 4 条让出一次事件循环，避免 Android 主线程连续执行 AlarmManager/SP 写入导致掉帧
+        if ((i + 1) % 4 == 0 && i + 1 < plans.length) {
+          await Future<void>.delayed(Duration.zero);
+        }
       }
       return plans.length;
     } catch (_) {

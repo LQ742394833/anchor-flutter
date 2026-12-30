@@ -56,9 +56,6 @@ class _AnchorAppState extends ConsumerState<AnchorApp> {
       accentId: style.$3,
       fontScale: style.$4,
     );
-    // Toast 提到 MaterialApp.builder 层：设置页 / 文档页等 push 出来的全屏路由与底部抽屉
-    // 都能看到 Toast，否则 Toast 留在 AnchorShell 的 Stack 里会被新路由盖住。
-    final toast = ref.watch(workbenchProvider.select((s) => s.toast));
 
     return MaterialApp(
       title: 'Anchor',
@@ -75,8 +72,13 @@ class _AnchorAppState extends ConsumerState<AnchorApp> {
           child: Stack(
             children: [
               child ?? const SizedBox.shrink(),
+              // Toast 放在 MaterialApp.builder 的局部 Consumer 内：
+              // 既覆盖设置页 / 文档页等新 push 路由，又避免每次弹/收 Toast 重建 MaterialApp 与双套 ThemeData。
               Consumer(
                 builder: (context, ref, _) {
+                  final toast = ref.watch(
+                    workbenchProvider.select((s) => s.toast),
+                  );
                   final navStyle = ref.watch(
                     workbenchProvider.select((s) => s.uiPrefs.navStyle),
                   );

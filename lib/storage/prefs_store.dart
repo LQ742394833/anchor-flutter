@@ -198,6 +198,12 @@ class PrefsStore {
     await prefs.setString(_kActiveTab, tab.name);
   }
 
+  /// 仅持久化「本地待办提醒」开关单键，避免切换开关时并发重写全部 13 个偏好键。
+  Future<void> saveRemindersEnabled(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kRemindersEnabled, enabled);
+  }
+
   /// 并行写入全部 UI 偏好（v1.9.4：原实现串行 await 12 次平台通道，
   /// 点开关时落盘耗时叠加导致肉眼可见的卡顿，改为 Future.wait 一次并发提交）。
   Future<void> saveUiPrefs(UiPrefs ui) async {

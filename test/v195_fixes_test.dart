@@ -25,6 +25,10 @@ class _FakePrefs extends PrefsStore {
   Future<void> saveUiPrefs(UiPrefs next) async => ui = next;
 
   @override
+  Future<void> saveRemindersEnabled(bool enabled) async =>
+      ui = ui.copyWith(remindersEnabled: enabled);
+
+  @override
   Future<SyncConfig> loadSyncConfig() async => sync;
 
   @override
