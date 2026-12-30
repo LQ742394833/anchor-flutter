@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -285,7 +284,7 @@ class LiquidSegmentedBar<T> extends StatefulWidget {
     this.icons,
     this.height = 40.0,
     this.flatOverride,
-    this.deferOnChanged = Duration.zero,
+    this.commitAfterSettle = false,
   }) : assert(options.length > 0);
 
   final T value;
@@ -301,10 +300,10 @@ class LiquidSegmentedBar<T> extends StatefulWidget {
   /// 仅在需要显式覆盖皮肤平面模式（如单元测试）时传入；默认读取 `context.cardTokens.flat`。
   final bool? flatOverride;
 
-  /// 重负载回调（主题切换、字号重排、大看板/复盘重算）的延迟提交时长。
-  /// 设 > 0 时，滑块点击第 0ms 立即乐观起跑（60/120fps 丝滑滑过主行程），
-  /// 延迟后再通知父级执行重渲染，避免动画首帧与整树重建争抢 CPU。
-  final Duration deferOnChanged;
+  /// 仅用于全应用级重型切换（明暗模式 / 全局字号）：
+  /// 开启后滑块先以干脆的快弹簧（omega = 16.5，~210ms 全程 120fps）完整滑到位停稳，
+  /// 落位瞬间再提交 `onChanged`，彻底杜绝「滑一半空中卡死」的断帧感。
+  final bool commitAfterSettle;
 
   @override
   State<LiquidSegmentedBar<T>> createState() => _LiquidSegmentedBarState<T>();
@@ -313,13 +312,14 @@ class LiquidSegmentedBar<T> extends StatefulWidget {
 class _LiquidSegmentedBarState<T> extends State<LiquidSegmentedBar<T>>
     with SingleTickerProviderStateMixin {
   static const double _springOmega = 13.5;
+  static const double _fastSettleOmega = 16.5;
   static const double _innerPadding = 3.5;
   static const BorderRadius _pillRadius = BorderRadius.all(Radius.circular(999));
 
   late final Ticker _ticker;
   late final ValueNotifier<({double x, double vel})> _thumbMotion;
   late T _activeValue;
-  Timer? _deferTimer;
+  T? _pendingCommitValue;
 
   CriticallyDampedSpring? _spring;
   Duration _springStartElapsed = Duration.zero;
@@ -337,7 +337,7 @@ class _LiquidSegmentedBarState<T> extends State<LiquidSegmentedBar<T>>
 
   @override
   void dispose() {
-    _deferTimer?.cancel();
+    _pendingCommitValue = null;
     _ticker.dispose();
     _thumbMotion.dispose();
     super.dispose();
@@ -355,24 +355,37 @@ class _LiquidSegmentedBarState<T> extends State<LiquidSegmentedBar<T>>
     return clamped * (innerWidth / count);
   }
 
-  void _startSpringTo(double targetX) {
+  void _startSpringTo(double targetX, {double? omega}) {
     final cur = _thumbMotion.value;
     final disableAnimations = mounted && MediaQuery.disableAnimationsOf(context);
     if (disableAnimations || (targetX - cur.x).abs() < 0.01) {
       _ticker.stop();
       _spring = null;
       _thumbMotion.value = (x: targetX, vel: 0.0);
+      _flushPendingCommit();
       return;
     }
     _spring = CriticallyDampedSpring(
       start: cur.x,
       target: targetX,
       initialVelocity: cur.vel,
-      omega: _springOmega,
+      omega: omega ?? _springOmega,
     );
-    _hasStartedElapsed = false;
     if (!_ticker.isActive) {
+      _springStartElapsed = Duration.zero;
+      _hasStartedElapsed = true;
       _ticker.start();
+    } else {
+      _hasStartedElapsed = false;
+    }
+  }
+
+  void _flushPendingCommit() {
+    final pending = _pendingCommitValue;
+    if (pending == null) return;
+    _pendingCommitValue = null;
+    if (mounted) {
+      widget.onChanged(pending);
     }
   }
 
@@ -387,16 +400,20 @@ class _LiquidSegmentedBarState<T> extends State<LiquidSegmentedBar<T>>
       _hasStartedElapsed = true;
     }
     final dtSec = (elapsed - _springStartElapsed).inMicroseconds / 1e6;
-    if (spring.isSettled(dtSec)) {
+    final pos = spring.positionAt(dtSec);
+    final vel = spring.velocityAt(dtSec);
+    // commitAfterSettle 模式下以 0.45px 视觉到位阈值即刻收口并触发回调，既完整丝滑又干脆不拖沓
+    final isDone = _pendingCommitValue != null
+        ? ((pos - spring.target).abs() < 0.45 && vel.abs() < 6.0)
+        : spring.isSettled(dtSec);
+    if (isDone) {
       _thumbMotion.value = (x: spring.target, vel: 0.0);
       _spring = null;
       _ticker.stop();
+      _flushPendingCommit();
       return;
     }
-    _thumbMotion.value = (
-      x: spring.positionAt(dtSec),
-      vel: spring.velocityAt(dtSec),
-    );
+    _thumbMotion.value = (x: pos, vel: vel);
   }
 
   @override
@@ -404,7 +421,7 @@ class _LiquidSegmentedBarState<T> extends State<LiquidSegmentedBar<T>>
     super.didUpdateWidget(oldWidget);
     final valueChanged = oldWidget.value != widget.value;
     if (valueChanged) {
-      _deferTimer?.cancel();
+      _pendingCommitValue = null;
       _activeValue = widget.value;
     }
     if (_initialized && _lastInnerWidth > 0) {
@@ -540,17 +557,19 @@ class _LiquidSegmentedBarState<T> extends State<LiquidSegmentedBar<T>>
                         pressedScale: 0.95,
                         onTap: () {
                           if (selected) return;
-                          _deferTimer?.cancel();
-                          if (widget.deferOnChanged > Duration.zero &&
-                              !disableAnimations) {
+                          if (widget.commitAfterSettle && !disableAnimations) {
+                            _pendingCommitValue = opt.key;
                             setState(() => _activeValue = opt.key);
                             if (_initialized && _lastInnerWidth > 0) {
-                              _startSpringTo(_slotLeft(i, _lastInnerWidth));
+                              _startSpringTo(
+                                _slotLeft(i, _lastInnerWidth),
+                                omega: _fastSettleOmega,
+                              );
+                            } else {
+                              _flushPendingCommit();
                             }
-                            _deferTimer = Timer(widget.deferOnChanged, () {
-                              if (mounted) widget.onChanged(opt.key);
-                            });
                           } else {
+                            _pendingCommitValue = null;
                             widget.onChanged(opt.key);
                           }
                         },

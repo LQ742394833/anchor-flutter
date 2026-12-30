@@ -5,6 +5,7 @@ import 'package:anchor_mobile/domain/lunar.dart';
 import 'package:anchor_mobile/domain/task_content.dart';
 import 'package:anchor_mobile/domain/types.dart';
 import 'package:anchor_mobile/l10n/strings.dart';
+import 'package:anchor_mobile/storage/prefs_store.dart';
 import 'package:anchor_mobile/store/workbench_notifier.dart';
 import 'package:anchor_mobile/ui/sheets/task_editor_sheet.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
@@ -28,6 +29,7 @@ class TasksTab extends ConsumerStatefulWidget {
 class _TasksTabState extends ConsumerState<TasksTab> {
   _TaskFilter _filter = _TaskFilter.today;
   String _projectId = '';
+  String? _localViewMode;
   final TextEditingController _searchCtrl = TextEditingController();
 
   @override
@@ -157,7 +159,7 @@ class _TasksTabState extends ConsumerState<TasksTab> {
     final notifier = ref.read(workbenchProvider.notifier);
     final s = AnchorStrings(state.uiPrefs.lang);
     final t = context.tokens;
-    final viewMode = state.uiPrefs.tasksViewMode;
+    final viewMode = _localViewMode ?? state.uiPrefs.tasksViewMode;
 
     final allTasks = state.workspace.tasks;
     final activeTasks = allTasks.where((e) => e.isActive).toList();
@@ -234,20 +236,23 @@ class _TasksTabState extends ConsumerState<TasksTab> {
               ),
             ),
 
-            // 3 段全圆角液态胶囊切换条（列表 / 状态看板 / 项目看板）：临界阻尼弹簧滑块 + 触感反馈
+            // 3 段全圆角液态胶囊切换条（列表 / 状态看板 / 项目看板）：本地即时切换 + 静默持久化，不广播重建后台 4 个页签
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
               child: LiquidSegmentedBar<String>(
                 key: const ValueKey<String>('tasks_view_segmented_bar'),
                 value: viewMode,
                 height: 42,
-                deferOnChanged: const Duration(milliseconds: 120),
                 options: [
                   (key: 'list', label: s.t('列表', 'List')),
                   (key: 'status', label: s.t('状态看板', 'Status')),
                   (key: 'project', label: s.t('项目看板', 'Projects')),
                 ],
-                onChanged: (v) => notifier.updateUiPrefs((p) => p.copyWith(tasksViewMode: v)),
+                onChanged: (v) {
+                  setState(() => _localViewMode = v);
+                  // 静默写盘持久化，避免触发全局 workbenchProvider 广播唤醒后台复盘/日程/知识库重算
+                  PrefsStore().saveUiPrefs(state.uiPrefs.copyWith(tasksViewMode: v));
+                },
               ),
             ),
 

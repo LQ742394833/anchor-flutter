@@ -36,6 +36,20 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
   bool _showAllCreated = false;
   bool _showAllDocs = false;
 
+  // computeReview + 热力图记忆缓存：当后台页签因无关 uiPrefs 变更重建时跳过 500 任务 + 350 文档扫描
+  WorkspaceData? _cacheWorkspace;
+  List<DocEntry>? _cacheDocsTree;
+  Map<String, int>? _cacheDocUpdatedAt;
+  String? _cacheToday;
+  String? _cacheGran;
+  int? _cacheOffset;
+  String? _cacheCustomStart;
+  String? _cacheCustomEnd;
+  String? _cacheLang;
+  ReviewPeriod? _cachePeriod;
+  ReviewSnapshot? _cacheSnap;
+  List<({String date, int count})>? _cacheDaily;
+
   /// 列表预览条数上限（与 PWA `ReviewTab` 常量一致）
   static const int _donePreviewLimit = 15;
   static const int _createdPreviewLimit = 12;
@@ -671,37 +685,71 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
     final s = AnchorStrings(state.uiPrefs.lang);
     final t = context.tokens;
 
-    final period = resolveReviewPeriod(
-      granularity: _granularity,
-      today: state.today,
-      offset: _offset,
-      customStart: _customStart,
-      customEnd: _customEnd,
-      lang: state.uiPrefs.lang,
-    );
-    // 文档最近更新时间：docsTree 的 `updatedAt` 无本地写入时会上报 0（仅远端拉取无 mtime 的场景），
-    // 导致「文档」计数恒为 0。这里先用 `syncState.docUpdatedAt`（同步引擎按 relPath 记录的真实更新时间）
-    // 兜底，缺省再回落到条目自身的 `updatedAt`（对齐 PWA knowledgeGraph 的口径）。
     final docUpdatedAt = state.syncState.docUpdatedAt;
-    final docEntries = state.docsTree
-        .map((e) {
-          final cached = docUpdatedAt[e.relPath];
-          if (cached == null || cached == e.updatedAt) return e;
-          return DocEntry(
-            relPath: e.relPath,
-            name: e.name,
-            isDir: e.isDir,
-            updatedAt: cached,
-            size: e.size,
-          );
-        })
-        .toList();
-    final snap = computeReview(
-      state.workspace,
-      period,
-      state.today,
-      docEntries: docEntries,
-    );
+    final bool cacheHit = _cacheSnap != null &&
+        _cachePeriod != null &&
+        _cacheDaily != null &&
+        identical(_cacheWorkspace, state.workspace) &&
+        identical(_cacheDocsTree, state.docsTree) &&
+        identical(_cacheDocUpdatedAt, docUpdatedAt) &&
+        _cacheToday == state.today &&
+        _cacheGran == _granularity &&
+        _cacheOffset == _offset &&
+        _cacheCustomStart == _customStart &&
+        _cacheCustomEnd == _customEnd &&
+        _cacheLang == state.uiPrefs.lang;
+
+    late final ReviewPeriod period;
+    late final ReviewSnapshot snap;
+    late final List<({String date, int count})> daily;
+
+    if (cacheHit) {
+      period = _cachePeriod!;
+      snap = _cacheSnap!;
+      daily = _cacheDaily!;
+    } else {
+      period = resolveReviewPeriod(
+        granularity: _granularity,
+        today: state.today,
+        offset: _offset,
+        customStart: _customStart,
+        customEnd: _customEnd,
+        lang: state.uiPrefs.lang,
+      );
+      final docEntries = state.docsTree
+          .map((e) {
+            final cached = docUpdatedAt[e.relPath];
+            if (cached == null || cached == e.updatedAt) return e;
+            return DocEntry(
+              relPath: e.relPath,
+              name: e.name,
+              isDir: e.isDir,
+              updatedAt: cached,
+              size: e.size,
+            );
+          })
+          .toList();
+      snap = computeReview(
+        state.workspace,
+        period,
+        state.today,
+        docEntries: docEntries,
+      );
+      daily = _buildHeatmapSeries(period, snap.personal.doneTasks, state.today);
+      _cacheWorkspace = state.workspace;
+      _cacheDocsTree = state.docsTree;
+      _cacheDocUpdatedAt = docUpdatedAt;
+      _cacheToday = state.today;
+      _cacheGran = _granularity;
+      _cacheOffset = _offset;
+      _cacheCustomStart = _customStart;
+      _cacheCustomEnd = _customEnd;
+      _cacheLang = state.uiPrefs.lang;
+      _cachePeriod = period;
+      _cacheSnap = snap;
+      _cacheDaily = daily;
+    }
+
     final p = snap.personal;
     // 单日区间：明细时间展示 HH:mm，其余展示 MM/DD（对齐 PWA `isSingleDay`）
     final isSingleDay = period.daySpan <= 1;
@@ -719,7 +767,6 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
         proj.id: proj.color,
     };
 
-    final daily = _buildHeatmapSeries(period, p.doneTasks, state.today);
     // 默认折叠只显示最近 7 天（一行 7 格），展开后显示全部（28 天 = 4 行 × 7 列）
     final visibleHeatmap = _expandHeatmap || daily.length <= 7
         ? daily
@@ -745,7 +792,6 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
             // Unified 5-segment frosted glass pill bar (matches PWA)
             LiquidSegmentedBar<String>(
               value: _granularity,
-              deferOnChanged: const Duration(milliseconds: 120),
               options: grans.map((g) => (key: g.$1, label: g.$2)).toList(),
               onChanged: (g) {
                 if (g == 'custom') {

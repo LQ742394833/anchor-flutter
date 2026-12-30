@@ -77,6 +77,18 @@ String changelogTypeLabel(String type, String lang) =>
 /// 更新日志（按版本倒序，首项为当前版本）。
 const List<ChangelogEntry> kChangelog = <ChangelogEntry>[
   ChangelogEntry(
+    version: '1.12.3',
+    date: '2026-12-30',
+    title: '日程方格与弹簧优化 + 四处分段切换卡顿根治',
+    titleEn: 'Calendar cells & spring tuning + lag-free segmented switching',
+    items: <ChangelogItem>[
+      ChangelogItem(type: 'opt', text: '日程月历与周历同步完成 3 项优化：统一 48dp 格高、居中圆润正方形滑块（14dp 圆角）、15.5 字号与 11.5 丝滑弹簧，展开与收起比例完全一致', textEn: 'Synced month and week calendar refinements: unified 48dp cell height, centered rounded-square slider (14dp radius), 15.5 date font and 11.5 smooth spring, with consistent expand/collapse proportions'),
+      ChangelogItem(type: 'fix', text: '彻底根治明暗模式、字体大小、待办看板、复盘维度 4 处分段切换卡顿：撤销半路延迟定时器，明暗模式与字体大小改为滑块 120fps 完整落位后再提交（commitAfterSettle）', textEn: 'Eliminated lag in segmented switching across theme, font size, task board and review dimensions: removed mid-flight delayed timers; theme and font size now commit after the 120fps thumb settles'),
+      ChangelogItem(type: 'opt', text: '待办视图切换改为本地即时切换 + 静默持久化，不再全局广播唤醒后台 4 页签；复盘页 computeReview/热力图与日程页任务计数增加引用记忆缓存，大幅降低后台重建耗时', textEn: 'Task view switching is now local and instant with silent persistence instead of global broadcast waking 4 background tabs; added reference-memo caches for review computation/heatmap and schedule task counts to cut background rebuild cost'),
+      ChangelogItem(type: 'opt', text: '与 PWA 版本号统一为 1.12.3', textEn: 'Aligned version number with PWA at 1.12.3'),
+    ],
+  ),
+  ChangelogEntry(
     version: '1.12.2',
     date: '2026-12-30',
     title: '日程 2D 弹簧液态方囊滑块 + 分段条零延迟起跑与去抖',

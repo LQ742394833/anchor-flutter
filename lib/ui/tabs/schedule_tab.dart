@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:anchor_mobile/domain/date.dart';
 import 'package:anchor_mobile/domain/lunar.dart';
 import 'package:anchor_mobile/domain/schedule.dart';
+import 'package:anchor_mobile/domain/types.dart';
 import 'package:anchor_mobile/l10n/strings.dart';
 import 'package:anchor_mobile/store/workbench_notifier.dart';
 import 'package:anchor_mobile/ui/sheets/task_editor_sheet.dart';
@@ -28,6 +29,11 @@ class _ScheduleTabState extends ConsumerState<ScheduleTab> {
   late String _selectedDate;
   bool _showUnscheduled = false;
 
+  // 日历任务计数记忆缓存：避免后台页签因无关 uiPrefs 重建时重复遍历全量任务
+  List<Task>? _cacheTasks;
+  String? _cacheDatesSig;
+  Map<String, ({int total, int done})>? _cacheCounts;
+
   @override
   void initState() {
     super.initState();
@@ -45,7 +51,20 @@ class _ScheduleTabState extends ConsumerState<ScheduleTab> {
     final dates = compactWeek
         ? buildWeekDates(_selectedDate)
         : buildMonthGridDates(_selectedDate);
-    final counts = countTasksByDates(state.workspace.tasks, dates);
+    final datesSig = dates.isEmpty
+        ? '$compactWeek:empty'
+        : '$compactWeek:${dates.first}:${dates.last}:${dates.length}';
+    final Map<String, ({int total, int done})> counts;
+    if (_cacheCounts != null &&
+        identical(_cacheTasks, state.workspace.tasks) &&
+        _cacheDatesSig == datesSig) {
+      counts = _cacheCounts!;
+    } else {
+      counts = countTasksByDates(state.workspace.tasks, dates);
+      _cacheTasks = state.workspace.tasks;
+      _cacheDatesSig = datesSig;
+      _cacheCounts = counts;
+    }
     final dayTasks = tasksForDate(state.workspace.tasks, _selectedDate);
     final unscheduled = unscheduledTasks(state.workspace.tasks);
     final projectById = {
@@ -482,7 +501,7 @@ class _CalendarSpringGrid extends StatefulWidget {
 class _CalendarSpringGridState extends State<_CalendarSpringGrid>
     with SingleTickerProviderStateMixin {
   static const int _columns = 7;
-  static const double _springOmega = 13.5;
+  static const double _springOmega = 11.5;
 
   late final Ticker _ticker;
   late final ValueNotifier<({double x, double y, double vx, double vy, bool visible})>
@@ -512,8 +531,8 @@ class _CalendarSpringGridState extends State<_CalendarSpringGrid>
     super.dispose();
   }
 
-  double get _spacing => widget.compactWeek ? 4.0 : 2.0;
-  double get _cellHeight => widget.compactWeek ? 58.0 : 44.0;
+  double get _spacing => 3.0;
+  double get _cellHeight => 48.0;
 
   String get _gridSignature => widget.dates.isEmpty
       ? '${widget.compactWeek}:empty'
@@ -524,13 +543,14 @@ class _CalendarSpringGridState extends State<_CalendarSpringGrid>
   ({double x, double y, double w, double h}) _cellRectForIndex(int index, double gridWidth) {
     final cellW = math.max(0.0, (gridWidth - _spacing * (_columns - 1)) / _columns);
     final cellH = _cellHeight;
+    final side = math.min(cellW, cellH);
     final col = index % _columns;
     final row = index ~/ _columns;
     return (
-      x: col * (cellW + _spacing),
-      y: row * (cellH + _spacing),
-      w: cellW,
-      h: cellH,
+      x: col * (cellW + _spacing) + (cellW - side) / 2,
+      y: row * (cellH + _spacing) + (cellH - side) / 2,
+      w: side,
+      h: side,
     );
   }
 
@@ -669,6 +689,7 @@ class _CalendarSpringGridState extends State<_CalendarSpringGrid>
         final gridWidth = constraints.maxWidth;
         _syncLayout(gridWidth);
         final cellWidth = math.max(0.0, (gridWidth - _spacing * (_columns - 1)) / _columns);
+        final lensSide = math.min(cellWidth, _cellHeight);
 
         return Stack(
           clipBehavior: Clip.none,
@@ -677,20 +698,20 @@ class _CalendarSpringGridState extends State<_CalendarSpringGrid>
             ValueListenableBuilder<({double x, double y, double vx, double vy, bool visible})>(
               valueListenable: _lensMotion,
               builder: (context, motion, child) {
-                if (!motion.visible || cellWidth <= 0) {
+                if (!motion.visible || lensSide <= 0) {
                   return const SizedBox.shrink();
                 }
                 final sx = disableAnimations
                     ? 1.0
-                    : 1.0 + math.min(0.055, motion.vx.abs() / 4200.0);
+                    : 1.0 + math.min(0.06, motion.vx.abs() / 3800.0);
                 final sy = disableAnimations
                     ? 1.0
-                    : 1.0 + math.min(0.055, motion.vy.abs() / 4200.0);
+                    : 1.0 + math.min(0.06, motion.vy.abs() / 3800.0);
                 return Positioned(
                   left: motion.x,
                   top: motion.y,
-                  width: cellWidth,
-                  height: _cellHeight,
+                  width: lensSide,
+                  height: lensSide,
                   child: IgnorePointer(
                     child: Transform(
                       alignment: Alignment.center,
@@ -775,14 +796,14 @@ class _CalendarSpringGridState extends State<_CalendarSpringGrid>
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             SizedBox(
-                              width: widget.compactWeek ? 24 : 22,
-                              height: widget.compactWeek ? 24 : 22,
+                              width: 28,
+                              height: 22,
                               child: Center(
                                 child: Text(
                                   dayNum.startsWith('0') ? dayNum.substring(1) : dayNum,
                                   style: TextStyle(
                                     color: dayTextColor,
-                                    fontSize: 13,
+                                    fontSize: 15.5,
                                     height: 1.0,
                                     fontWeight: (isSelected || isToday)
                                         ? FontWeight.w700
