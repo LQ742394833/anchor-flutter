@@ -16,7 +16,9 @@ import 'package:anchor_mobile/ui/tabs/review_tab.dart';
 import 'package:anchor_mobile/ui/tabs/schedule_tab.dart';
 import 'package:anchor_mobile/ui/tabs/tasks_tab.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
+import 'package:anchor_mobile/ui/widgets/assistive_touch_nav.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
+import 'package:anchor_mobile/ui/widgets/liquid_capsule_nav_bar.dart';
 import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
 import 'package:anchor_mobile/ui/widgets/water_ripple_nav_bar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -73,9 +75,17 @@ class _AnchorAppState extends ConsumerState<AnchorApp> {
           child: Stack(
             children: [
               child ?? const SizedBox.shrink(),
-              AnchorToastOverlay(
-                toast: toast,
-                onDismiss: () => ref.read(workbenchProvider.notifier).dismissToast(),
+              Consumer(
+                builder: (context, ref, _) {
+                  final navStyle = ref.watch(
+                    workbenchProvider.select((s) => s.uiPrefs.navStyle),
+                  );
+                  return AnchorToastOverlay(
+                    toast: toast,
+                    navStyle: navStyle,
+                    onDismiss: () => ref.read(workbenchProvider.notifier).dismissToast(),
+                  );
+                },
               ),
             ],
           ),
@@ -356,27 +366,66 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
             ),
           ),
 
-          // 纯平海平线贴底 · 三圆弧水波凹湾悬浮球导航栏（方案 1）
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: WaterRippleNavBar(
-              items: tabMetas
-                  .map((m) => WaterRippleNavItem(label: m.label, icon: m.icon))
-                  .toList(growable: false),
-              selectedIndex: activeTab.index,
-              onSelect: (index) {
-                final nextTab = tabMetas[index].tab;
-                if (_activeTab == nextTab) return;
-                setState(() {
-                  _activeTab = nextTab;
-                });
-                // 只落盘页签名，不写 uiPrefs，避免整树重建
-                unawaited(notifier.saveActiveTab(nextTab));
-              },
+          // 三模式动态导航（wave 水波凹湾底栏 / capsule 液态玻璃胶囊 / assistive 悬浮小白点）
+          if (state.uiPrefs.navStyle == UiPrefs.navStyleAssistive)
+            Positioned.fill(
+              child: AssistiveTouchNav(
+                items: tabMetas
+                    .map((m) => WaterRippleNavItem(label: m.label, icon: m.icon))
+                    .toList(growable: false),
+                selectedIndex: activeTab.index,
+                closeTooltip: s.close,
+                onSelect: (index) {
+                  final nextTab = tabMetas[index].tab;
+                  if (_activeTab == nextTab) return;
+                  setState(() {
+                    _activeTab = nextTab;
+                  });
+                  unawaited(notifier.saveActiveTab(nextTab));
+                },
+              ),
+            )
+          else if (state.uiPrefs.navStyle == UiPrefs.navStyleCapsule)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: LiquidCapsuleNavBar(
+                items: tabMetas
+                    .map((m) => WaterRippleNavItem(label: m.label, icon: m.icon))
+                    .toList(growable: false),
+                selectedIndex: activeTab.index,
+                onSelect: (index) {
+                  final nextTab = tabMetas[index].tab;
+                  if (_activeTab == nextTab) return;
+                  setState(() {
+                    _activeTab = nextTab;
+                  });
+                  unawaited(notifier.saveActiveTab(nextTab));
+                },
+              ),
+            )
+          else
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: WaterRippleNavBar(
+                items: tabMetas
+                    .map((m) => WaterRippleNavItem(label: m.label, icon: m.icon))
+                    .toList(growable: false),
+                selectedIndex: activeTab.index,
+                onSelect: (index) {
+                  final nextTab = tabMetas[index].tab;
+                  if (_activeTab == nextTab) return;
+                  setState(() {
+                    _activeTab = nextTab;
+                  });
+                  // 只落盘页签名，不写 uiPrefs，避免整树重建
+                  unawaited(notifier.saveActiveTab(nextTab));
+                },
+              ),
             ),
-          ),
 
         ],
       ),

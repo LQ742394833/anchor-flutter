@@ -166,6 +166,21 @@ class AnchorStrings {
   String get setAccent => t('强调色', 'Accent Color');
   String get setFontScale => t('字体大小', 'Font Size');
   String get setLanguage => t('界面语言', 'Language');
+  String get setNavStyle => t('导航样式', 'Navigation Style');
+  String get navStyleWave => t('水波底栏', 'Water Ripple');
+  String get navStyleCapsule => t('液态胶囊', 'Liquid Capsule');
+  String get navStyleAssistive => t('悬浮球', 'Floating Orb');
+  String get navStyleWaveDesc =>
+      t('纯平海平线凹湾 + 9px 水波排斥微交互', 'Flat horizon cove with 9px ripple repulsion');
+  String get navStyleCapsuleDesc =>
+      t('悬浮磨砂玻璃胶囊 + 弹性液态透镜', 'Floating frosted capsule with elastic liquid lens');
+  String get navStyleAssistiveDesc =>
+      t('零底栏全屏沉浸 · 贴边圆柱 · 五宫圆形菜单', 'Full-screen edge-tucking orb with radial menu');
+  String navStyleLabel(String style) => switch (style) {
+        'capsule' => navStyleCapsule,
+        'assistive' => navStyleAssistive,
+        _ => navStyleWave,
+      };
   String get setAbout => t('关于锚点', 'About Anchor');
   String get setSyncEntry => t('Git 同步设置', 'Git Sync Settings');
 }

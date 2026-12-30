@@ -6,6 +6,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 enum AnchorTab { tasks, schedule, knowledge, notes, review }
 
 class UiPrefs {
+  static const String navStyleWave = 'wave';
+  static const String navStyleCapsule = 'capsule';
+  static const String navStyleAssistive = 'assistive';
+
+  static String normalizeNavStyle(String? raw) => switch (raw) {
+        navStyleCapsule => navStyleCapsule,
+        navStyleAssistive => navStyleAssistive,
+        _ => navStyleWave,
+      };
+
   const UiPrefs({
     this.themeMode = 'dark', // 'system' | 'light' | 'dark'
     this.skinId = 'frost-night',
@@ -21,6 +31,7 @@ class UiPrefs {
     this.hapticsEnabled = true,
     this.recentSearches = const <String>[],
     this.ignoredUpdateVersion = '',
+    this.navStyle = navStyleWave, // 'wave' | 'capsule' | 'assistive'
   });
 
   final String themeMode;
@@ -37,6 +48,10 @@ class UiPrefs {
   final bool hapticsEnabled;
   final List<String> recentSearches;
   final String ignoredUpdateVersion;
+
+  /// 本地导航样式偏好（`'wave'` 水波底栏 | `'capsule'` 液态胶囊 | `'assistive'` 悬浮球）。
+  /// 仅保存在本机设备偏好中，绝不写入 PC 同步数据。
+  final String navStyle;
 
   double get textScaleFactor => switch (fontScale) {
         'sm' => 0.92,
@@ -58,6 +73,7 @@ class UiPrefs {
     bool? hapticsEnabled,
     List<String>? recentSearches,
     String? ignoredUpdateVersion,
+    String? navStyle,
   }) {
     return UiPrefs(
       themeMode: themeMode ?? this.themeMode,
@@ -72,6 +88,50 @@ class UiPrefs {
       hapticsEnabled: hapticsEnabled ?? this.hapticsEnabled,
       recentSearches: recentSearches ?? this.recentSearches,
       ignoredUpdateVersion: ignoredUpdateVersion ?? this.ignoredUpdateVersion,
+      navStyle: navStyle != null ? normalizeNavStyle(navStyle) : this.navStyle,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'themeMode': themeMode,
+        'skinId': skinId,
+        'accentId': accentId,
+        'fontScale': fontScale,
+        'lang': lang,
+        'activeTab': activeTab.name,
+        'compactWeek': compactWeek,
+        'tasksViewMode': tasksViewMode,
+        'remindersEnabled': remindersEnabled,
+        'hapticsEnabled': hapticsEnabled,
+        'recentSearches': recentSearches,
+        'ignoredUpdateVersion': ignoredUpdateVersion,
+        'navStyle': normalizeNavStyle(navStyle),
+      };
+
+  factory UiPrefs.fromJson(Map<String, dynamic> json) {
+    final tabName = json['activeTab'] as String?;
+    final activeTab = AnchorTab.values.firstWhere(
+      (t) => t.name == tabName,
+      orElse: () => AnchorTab.tasks,
+    );
+    final rawSearches = json['recentSearches'];
+    final searches = rawSearches is List
+        ? rawSearches.whereType<String>().toList(growable: false)
+        : const <String>[];
+    return UiPrefs(
+      themeMode: (json['themeMode'] as String?) ?? 'dark',
+      skinId: (json['skinId'] as String?) ?? 'frost-night',
+      accentId: (json['accentId'] as String?) ?? 'green',
+      fontScale: (json['fontScale'] as String?) ?? 'md',
+      lang: (json['lang'] as String?) ?? 'zh',
+      activeTab: activeTab,
+      compactWeek: (json['compactWeek'] as bool?) ?? true,
+      tasksViewMode: (json['tasksViewMode'] as String?) ?? 'list',
+      remindersEnabled: (json['remindersEnabled'] as bool?) ?? false,
+      hapticsEnabled: (json['hapticsEnabled'] as bool?) ?? true,
+      recentSearches: searches,
+      ignoredUpdateVersion: (json['ignoredUpdateVersion'] as String?) ?? '',
+      navStyle: normalizeNavStyle(json['navStyle'] as String?),
     );
   }
 }
@@ -96,6 +156,7 @@ class PrefsStore {
   static const _kHapticsEnabled = 'anchor_ui_haptics_enabled';
   static const _kRecentSearches = 'anchor_ui_recent_searches';
   static const _kIgnoredUpdateVersion = 'anchor_ui_ignored_update_v1';
+  static const _kNavStyle = 'anchor_ui_nav_style';
 
   static const _kSyncProvider = 'anchor_sync_provider';
   static const _kSyncRepo = 'anchor_sync_repo';
@@ -124,6 +185,7 @@ class PrefsStore {
       hapticsEnabled: prefs.getBool(_kHapticsEnabled) ?? true,
       recentSearches: prefs.getStringList(_kRecentSearches) ?? const <String>[],
       ignoredUpdateVersion: prefs.getString(_kIgnoredUpdateVersion) ?? '',
+      navStyle: UiPrefs.normalizeNavStyle(prefs.getString(_kNavStyle)),
     );
   }
 
@@ -153,6 +215,7 @@ class PrefsStore {
       prefs.setBool(_kHapticsEnabled, ui.hapticsEnabled),
       prefs.setStringList(_kRecentSearches, ui.recentSearches.take(8).toList()),
       prefs.setString(_kIgnoredUpdateVersion, ui.ignoredUpdateVersion),
+      prefs.setString(_kNavStyle, UiPrefs.normalizeNavStyle(ui.navStyle)),
     ]);
   }
 

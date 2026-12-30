@@ -3,10 +3,13 @@ import 'dart:math' as math;
 import 'package:anchor_mobile/storage/prefs_store.dart';
 import 'package:anchor_mobile/theme/anchor_tokens.g.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
+import 'package:anchor_mobile/ui/widgets/assistive_touch_nav.dart';
+import 'package:anchor_mobile/ui/widgets/liquid_capsule_nav_bar.dart';
 import 'package:anchor_mobile/ui/widgets/water_ripple_nav_bar.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   const sampleItems = <WaterRippleNavItem>[
@@ -355,6 +358,380 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getCenter(orbFinder).dx, closeTo(360.0, 0.5));
       expect(parentBuilds, buildsBeforeTap + 1);
+    });
+  });
+
+  group('computeTabRepulsionOffsetX 9px 连续水波排斥微交互', () {
+    test('紧邻项达到精确峰值 ±9px，次邻项高斯平滑衰减，重合处为 0', () {
+      const step = 75.0;
+      const orbX = 2.5 * step; // 中间第 3 项 (index = 2)
+
+      // 自身重合
+      expect(
+        computeTabRepulsionOffsetX(
+          tabCenterX: 2.5 * step,
+          orbX: orbX,
+          tabStep: step,
+          index: 2,
+          count: 5,
+        ),
+        closeTo(0.0, 1e-9),
+      );
+
+      // 左右紧邻 (d = 1) -> 精确 ±9.0
+      expect(
+        computeTabRepulsionOffsetX(
+          tabCenterX: 1.5 * step,
+          orbX: orbX,
+          tabStep: step,
+          index: 1,
+          count: 5,
+        ),
+        closeTo(-9.0, 1e-9),
+      );
+      expect(
+        computeTabRepulsionOffsetX(
+          tabCenterX: 3.5 * step,
+          orbX: orbX,
+          tabStep: step,
+          index: 3,
+          count: 5,
+        ),
+        closeTo(9.0, 1e-9),
+      );
+
+      // 次邻项 (d = 2) -> ±9.0 * exp(-0.72)
+      final expectedSecond = 9.0 * math.exp(-0.72);
+      expect(
+        computeTabRepulsionOffsetX(
+          tabCenterX: 0.5 * step,
+          orbX: orbX,
+          tabStep: step,
+          index: 0,
+          count: 5,
+        ),
+        closeTo(-expectedSecond, 1e-9),
+      );
+      expect(
+        computeTabRepulsionOffsetX(
+          tabCenterX: 4.5 * step,
+          orbX: orbX,
+          tabStep: step,
+          index: 4,
+          count: 5,
+        ),
+        closeTo(expectedSecond, 1e-9),
+      );
+    });
+
+    test('边缘页签（index 0 与 count-1）按 edgeClamp = 7.2 柔和限幅，且 d=1 处 C1 连续', () {
+      const step = 75.0;
+      // 球停在 index 1，最左 index 0 (d=1) 理论 -9.0 被限幅到 -7.2
+      expect(
+        computeTabRepulsionOffsetX(
+          tabCenterX: 0.5 * step,
+          orbX: 1.5 * step,
+          tabStep: step,
+          index: 0,
+          count: 5,
+        ),
+        closeTo(-7.2, 1e-9),
+      );
+      // 球停在 index 3，最右 index 4 (d=1) 理论 +9.0 被限幅到 +7.2
+      expect(
+        computeTabRepulsionOffsetX(
+          tabCenterX: 4.5 * step,
+          orbX: 3.5 * step,
+          tabStep: step,
+          index: 4,
+          count: 5,
+        ),
+        closeTo(7.2, 1e-9),
+      );
+
+      // C1 连续性：d = 1 ± eps 函数值与一阶导数均趋于 0
+      const eps = 1e-4;
+      final atOne = computeTabRepulsionOffsetX(
+        tabCenterX: 3.5 * step,
+        orbX: 2.5 * step,
+        tabStep: step,
+        index: 3,
+        count: 5,
+      );
+      final leftOfOne = computeTabRepulsionOffsetX(
+        tabCenterX: (3.5 - eps) * step,
+        orbX: 2.5 * step,
+        tabStep: step,
+        index: 3,
+        count: 5,
+      );
+      final rightOfOne = computeTabRepulsionOffsetX(
+        tabCenterX: (3.5 + eps) * step,
+        orbX: 2.5 * step,
+        tabStep: step,
+        index: 3,
+        count: 5,
+      );
+      expect((atOne - leftOfOne).abs(), lessThan(1e-5));
+      expect((atOne - rightOfOne).abs(), lessThan(1e-5));
+      // 左右单侧导数在峰值处均为 0
+      expect(((atOne - leftOfOne) / eps).abs(), lessThan(1e-2));
+      expect(((rightOfOne - atOne) / eps).abs(), lessThan(1e-2));
+
+      // 边界防御：tabStep <= 0 或 maxPush <= 0 返回 0
+      expect(
+        computeTabRepulsionOffsetX(
+          tabCenterX: 100,
+          orbX: 50,
+          tabStep: 0,
+          index: 1,
+          count: 5,
+        ),
+        0.0,
+      );
+    });
+  });
+
+  group('UiPrefs.navStyle 序列化与本地持久化', () {
+    test('copyWith / toJson / fromJson 往返一致且非法值回落 wave', () {
+      const defaults = UiPrefs();
+      expect(defaults.navStyle, 'wave');
+
+      for (final style in <String>['wave', 'capsule', 'assistive']) {
+        final updated = defaults.copyWith(navStyle: style, accentId: 'brass');
+        expect(updated.navStyle, style);
+        final json = updated.toJson();
+        expect(json['navStyle'], style);
+        final restored = UiPrefs.fromJson(json);
+        expect(restored.navStyle, style);
+        expect(restored.accentId, 'brass');
+      }
+
+      // 非法值安全回落默认 wave
+      expect(UiPrefs.fromJson(const {'navStyle': 'unknown'}).navStyle, 'wave');
+      expect(defaults.copyWith(navStyle: 'invalid').navStyle, 'wave');
+    });
+
+    test('PrefsStore 持久化 navStyle 到本机 SharedPreferences', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final store = PrefsStore();
+
+      final initial = await store.loadUiPrefs();
+      expect(initial.navStyle, 'wave');
+
+      await store.saveUiPrefs(initial.copyWith(navStyle: 'assistive'));
+      final loadedAssistive = await store.loadUiPrefs();
+      expect(loadedAssistive.navStyle, 'assistive');
+
+      await store.saveUiPrefs(loadedAssistive.copyWith(navStyle: 'capsule'));
+      final loadedCapsule = await store.loadUiPrefs();
+      expect(loadedCapsule.navStyle, 'capsule');
+    });
+  });
+
+  group('三模式导航切换与渲染验证（wave / capsule / assistive）', () {
+    Widget buildModeHarness({
+      required String navStyle,
+      required int selectedIndex,
+      required ValueChanged<int> onSelect,
+      String skinId = 'nautical',
+      String accentId = 'green',
+      Brightness brightness = Brightness.dark,
+      VoidCallback? onParentBuild,
+    }) {
+      onParentBuild?.call();
+      final prefs = UiPrefs(
+        themeMode: brightness == Brightness.dark ? 'dark' : 'light',
+        skinId: skinId,
+        accentId: accentId,
+        navStyle: navStyle,
+      );
+      return MaterialApp(
+        theme: buildAnchorThemeData(prefs: prefs, brightness: brightness),
+        home: Scaffold(
+          body: Stack(
+            children: [
+              const Positioned.fill(child: SizedBox.expand()),
+              if (navStyle == UiPrefs.navStyleAssistive)
+                Positioned.fill(
+                  child: AssistiveTouchNav(
+                    items: sampleItems,
+                    selectedIndex: selectedIndex,
+                    onSelect: onSelect,
+                  ),
+                )
+              else if (navStyle == UiPrefs.navStyleCapsule)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: LiquidCapsuleNavBar(
+                    items: sampleItems,
+                    selectedIndex: selectedIndex,
+                    onSelect: onSelect,
+                  ),
+                )
+              else
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: WaterRippleNavBar(
+                    items: sampleItems,
+                    selectedIndex: selectedIndex,
+                    onSelect: onSelect,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    testWidgets('LiquidCapsuleNavBar 正常渲染、点击弹簧滑动零父级重建，且 pure-print 退平面', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      var selected = 0;
+      var parentBuilds = 0;
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) => buildModeHarness(
+            navStyle: UiPrefs.navStyleCapsule,
+            selectedIndex: selected,
+            accentId: 'brass',
+            onParentBuild: () => parentBuilds++,
+            onSelect: (idx) => setState(() => selected = idx),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey<String>('liquid_capsule_nav_bar')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('liquid_capsule_nav_lens')), findsOneWidget);
+      expect(find.byType(BackdropFilter), findsOneWidget);
+
+      final lensFinder = find.byKey(const ValueKey<String>('liquid_capsule_nav_lens'));
+      final startX = tester.getCenter(lensFinder).dx;
+      final buildsBeforeTap = parentBuilds;
+
+      await tester.tap(find.text('复盘'));
+      await tester.pump();
+      expect(selected, 4);
+      expect(parentBuilds, buildsBeforeTap + 1);
+
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(parentBuilds, buildsBeforeTap + 1);
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(lensFinder).dx, greaterThan(startX + 180));
+      expect(parentBuilds, buildsBeforeTap + 1);
+
+      // pure-print 墨水屏退化：去除 BackdropFilter
+      await tester.pumpWidget(
+        buildModeHarness(
+          navStyle: UiPrefs.navStyleCapsule,
+          selectedIndex: 2,
+          skinId: 'pure-print',
+          brightness: Brightness.light,
+          onSelect: (_) {},
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(BackdropFilter), findsNothing);
+    });
+
+    testWidgets('AssistiveTouchNav 支持点击绽放五宫菜单切换页签、拖至边缘自动变形为竖向圆柱及 pure-print 退化', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      var selected = 0;
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) => buildModeHarness(
+            navStyle: UiPrefs.navStyleAssistive,
+            selectedIndex: selected,
+            accentId: 'chart',
+            onSelect: (idx) => setState(() => selected = idx),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final ballBody = find.byKey(const ValueKey<String>('assistive_ball_body'));
+      final hitTarget = find.byKey(const ValueKey<String>('assistive_ball_hit_target'));
+      expect(ballBody, findsOneWidget);
+      expect(tester.getSize(ballBody).width, closeTo(54.0, 0.5));
+      expect(tester.getSize(ballBody).height, closeTo(54.0, 0.5));
+
+      // 点击悬浮球展开 244×244 五宫圆形菜单
+      await tester.tap(hitTarget);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey<String>('assistive_radial_panel')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('assistive_radial_close')), findsOneWidget);
+
+      // 点击五宫中第 3 项（知识库）切换页签并沿原路收起
+      await tester.tap(find.byKey(const ValueKey<String>('assistive_radial_item_2')));
+      await tester.pumpAndSettle();
+      expect(selected, 2);
+      expect(find.byKey(const ValueKey<String>('assistive_radial_panel')), findsNothing);
+
+      // 关闭后悬浮球位于右边缘 <=48dp 区间，静止 1.1s + 480ms 动画后自动变形为 11×58 贴边圆柱
+      await tester.pump(const Duration(milliseconds: 1150));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(ballBody).width, closeTo(11.0, 0.5));
+      expect(tester.getSize(ballBody).height, closeTo(58.0, 0.5));
+
+      // 点击贴边圆柱依然可丝滑展开五宫菜单，点击中心关闭按钮收起
+      await tester.tap(hitTarget);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey<String>('assistive_radial_panel')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey<String>('assistive_radial_close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey<String>('assistive_radial_panel')), findsNothing);
+
+      // pure-print 墨水屏退化：去除 BackdropFilter
+      await tester.pumpWidget(
+        buildModeHarness(
+          navStyle: UiPrefs.navStyleAssistive,
+          selectedIndex: 2,
+          skinId: 'pure-print',
+          brightness: Brightness.light,
+          onSelect: (_) {},
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(BackdropFilter), findsNothing);
+    });
+
+    testWidgets('三模式（wave -> capsule -> assistive -> wave）连续动态切换无报错且释放底部高度', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      for (final mode in <String>[
+        UiPrefs.navStyleWave,
+        UiPrefs.navStyleCapsule,
+        UiPrefs.navStyleAssistive,
+        UiPrefs.navStyleWave,
+      ]) {
+        await tester.pumpWidget(
+          buildModeHarness(
+            navStyle: mode,
+            selectedIndex: 1,
+            onSelect: (_) {},
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(WaterRippleNavBar), mode == UiPrefs.navStyleWave ? findsOneWidget : findsNothing);
+        expect(find.byType(LiquidCapsuleNavBar), mode == UiPrefs.navStyleCapsule ? findsOneWidget : findsNothing);
+        expect(find.byType(AssistiveTouchNav), mode == UiPrefs.navStyleAssistive ? findsOneWidget : findsNothing);
+      }
     });
   });
 }

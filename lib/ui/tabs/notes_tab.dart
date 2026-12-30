@@ -247,7 +247,7 @@ class _NotesTabState extends ConsumerState<NotesTab> {
 
         Positioned(
           right: 18,
-          bottom: MediaQuery.paddingOf(context).bottom + kWaterRippleNavFabBottomOffset,
+          bottom: navBarFabBottomOffset(context, state.uiPrefs.navStyle),
           child: ScaleOnPress(
             pressedScale: 0.90,
             child: SizedBox(

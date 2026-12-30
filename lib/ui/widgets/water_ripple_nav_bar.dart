@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:anchor_mobile/storage/prefs_store.dart';
 import 'package:anchor_mobile/theme/anchor_tokens.g.dart';
 import 'package:anchor_mobile/ui/theme/anchor_card_tokens.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
@@ -21,8 +22,56 @@ const double kWaterRippleNavSpringOmega = 9.5;
 /// 供 5 大页签 FAB 与全局 Toast 统一读取的底部安全留白偏移（需叠加 `MediaQuery.paddingOf(context).bottom`）。
 ///
 /// 贴底栏主体高 62 + 圆球向上探出 11 = 73，留 17px 视觉呼吸间距 → 90；Toast 留 15px → 88。
+/// 悬浮球模式（`assistive`）无底栏，仅保留 24dp 舒适底边距。
 const double kWaterRippleNavFabBottomOffset = 90.0;
 const double kWaterRippleNavToastBottomOffset = 88.0;
+const double kAssistiveNavFabBottomOffset = 24.0;
+const double kAssistiveNavToastBottomOffset = 24.0;
+
+/// 按当前导航样式计算页签 FAB 距屏幕底部的安全偏移。
+double navBarFabBottomOffset(BuildContext context, String navStyle) {
+  final safeBottom = MediaQuery.paddingOf(context).bottom;
+  return safeBottom +
+      (navStyle == UiPrefs.navStyleAssistive
+          ? kAssistiveNavFabBottomOffset
+          : kWaterRippleNavFabBottomOffset);
+}
+
+/// 按当前导航样式计算全局 Toast 距屏幕底部的安全偏移。
+double navBarToastBottomOffset(BuildContext context, String navStyle) {
+  final safeBottom = MediaQuery.paddingOf(context).bottom;
+  return safeBottom +
+      (navStyle == UiPrefs.navStyleAssistive
+          ? kAssistiveNavToastBottomOffset
+          : kWaterRippleNavToastBottomOffset);
+}
+
+/// 计算水波底栏非激活页签的横向连续排斥偏移量（C1 连续曲线 + 边缘限幅）。
+///
+/// - 紧邻悬浮球的项（`d = 1`）达到峰值 `maxPush`（默认 `9.0px`）；
+/// - 更远邻项按高斯衰减 `exp(-0.72 * (d - 1)^2)` 柔和波及；
+/// - 最左（`index == 0`）与最右（`index == count - 1`）页签按 `edgeClamp = min(12, maxPush * 0.8)`
+///   做柔和边缘限幅，防止被推挤贴出屏幕边框。
+double computeTabRepulsionOffsetX({
+  required double tabCenterX,
+  required double orbX,
+  required double tabStep,
+  required int index,
+  required int count,
+  double maxPush = 9.0,
+}) {
+  if (tabStep <= 0 || maxPush <= 0 || count <= 0) return 0.0;
+  final dist = tabCenterX - orbX;
+  final d = dist.abs() / tabStep;
+  final weight = d < 1.0
+      ? math.sin(d * math.pi / 2.0)
+      : math.exp(-0.72 * (d - 1.0) * (d - 1.0));
+  var shiftX = (dist >= 0 ? 1.0 : -1.0) * maxPush * weight;
+  final edgeClamp = math.min(12.0, maxPush * 0.8);
+  if (index == 0 && shiftX < -edgeClamp) shiftX = -edgeClamp;
+  if (index == count - 1 && shiftX > edgeClamp) shiftX = edgeClamp;
+  return shiftX;
+}
 
 /// 导航项定义。
 @immutable
@@ -503,7 +552,8 @@ class _WaterRippleNavBarState extends State<WaterRippleNavBar>
 
   void _startSpringTo(double targetX) {
     final currentX = _curXNotifier.value;
-    if ((targetX - currentX).abs() < 0.01) {
+    final disableAnimations = mounted && MediaQuery.disableAnimationsOf(context);
+    if (disableAnimations || (targetX - currentX).abs() < 0.01) {
       _ticker.stop();
       _spring = null;
       _lastVelocity = 0.0;
@@ -627,7 +677,7 @@ class _WaterRippleNavBarState extends State<WaterRippleNavBar>
                   ),
                 ),
 
-                // 2. 5 大页签常规槽位（选中项平滑淡出，由同心悬浮正圆岛呈现）
+                // 2. 5 大页签常规槽位（选中项平滑淡出；非激活项随水波做 9px 连续排斥微交互）
                 Positioned(
                   left: 0,
                   right: 0,
@@ -637,43 +687,69 @@ class _WaterRippleNavBarState extends State<WaterRippleNavBar>
                     children: List<Widget>.generate(widget.items.length, (i) {
                       final item = widget.items[i];
                       final selected = i == safeIndex;
-                      return Expanded(
-                        child: Semantics(
-                          button: true,
-                          selected: selected,
-                          label: item.label,
-                          child: PressableScale(
-                            pressedScale: 0.90,
-                            onTap: () => widget.onSelect(i),
-                            child: AnimatedOpacity(
-                              opacity: selected ? 0.0 : 1.0,
-                              duration: const Duration(milliseconds: 180),
-                              curve: Curves.easeOut,
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(
-                                    item.icon,
-                                    size: 19,
+                      final tabStep = width / widget.items.length;
+                      final tabCenter = _tabCenterX(i, width);
+                      final disableAnimations = MediaQuery.disableAnimationsOf(context);
+
+                      final slotContent = Semantics(
+                        button: true,
+                        selected: selected,
+                        label: item.label,
+                        child: PressableScale(
+                          pressedScale: 0.90,
+                          onTap: () => widget.onSelect(i),
+                          child: AnimatedOpacity(
+                            opacity: selected ? 0.0 : 1.0,
+                            duration: const Duration(milliseconds: 180),
+                            curve: Curves.easeOut,
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  item.icon,
+                                  size: 19,
+                                  color: palette.inactiveForeground,
+                                ),
+                                const SizedBox(height: 2.5),
+                                Text(
+                                  item.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
                                     color: palette.inactiveForeground,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w500,
+                                    height: 1.05,
                                   ),
-                                  const SizedBox(height: 2.5),
-                                  Text(
-                                    item.label,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: palette.inactiveForeground,
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w500,
-                                      height: 1.05,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
+                      );
+
+                      return Expanded(
+                        child: disableAnimations
+                            ? slotContent
+                            : ValueListenableBuilder<double>(
+                                valueListenable: _curXNotifier,
+                                builder: (context, curX, child) {
+                                  final shiftX = selected
+                                      ? 0.0
+                                      : computeTabRepulsionOffsetX(
+                                          tabCenterX: tabCenter,
+                                          orbX: curX,
+                                          tabStep: tabStep,
+                                          index: i,
+                                          count: widget.items.length,
+                                        );
+                                  return Transform.translate(
+                                    offset: Offset(shiftX, 0),
+                                    child: child,
+                                  );
+                                },
+                                child: slotContent,
+                              ),
                       );
                     }),
                   ),

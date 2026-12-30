@@ -1068,7 +1068,7 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
         // 统一 44 直径正圆 FAB（与待办 / 知识库 / 随手记一致，带按压缩放反馈）
         Positioned(
           right: 18,
-          bottom: MediaQuery.paddingOf(context).bottom + kWaterRippleNavFabBottomOffset,
+          bottom: navBarFabBottomOffset(context, state.uiPrefs.navStyle),
           child: ScaleOnPress(
             pressedScale: 0.90,
             child: SizedBox(

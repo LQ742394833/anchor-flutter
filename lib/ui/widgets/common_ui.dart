@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:anchor_mobile/l10n/strings.dart';
+import 'package:anchor_mobile/storage/prefs_store.dart';
 import 'package:anchor_mobile/store/workbench_state.dart';
 import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
 import 'package:anchor_mobile/ui/widgets/water_ripple_nav_bar.dart';
@@ -486,10 +487,12 @@ class AnchorToastOverlay extends StatelessWidget {
     super.key,
     required this.toast,
     required this.onDismiss,
+    this.navStyle = UiPrefs.navStyleWave,
   });
 
   final ToastMessage? toast;
   final VoidCallback onDismiss;
+  final String navStyle;
 
   @override
   Widget build(BuildContext context) {
@@ -501,7 +504,7 @@ class AnchorToastOverlay extends StatelessWidget {
     return Positioned(
       left: 16,
       right: 16,
-      bottom: MediaQuery.paddingOf(context).bottom + kWaterRippleNavToastBottomOffset,
+      bottom: navBarToastBottomOffset(context, navStyle),
       child: Material(
         color: Colors.transparent,
         child: Container(

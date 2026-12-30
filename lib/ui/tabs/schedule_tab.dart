@@ -481,7 +481,7 @@ class _ScheduleTabState extends ConsumerState<ScheduleTab> {
         // 带入当前选中日期新建任务，替代原来日期标题右侧的「排入新任务」按钮（v1.9.4）
         Positioned(
           right: 18,
-          bottom: MediaQuery.paddingOf(context).bottom + kWaterRippleNavFabBottomOffset,
+          bottom: navBarFabBottomOffset(context, state.uiPrefs.navStyle),
           child: ScaleOnPress(
             pressedScale: 0.90,
             child: SizedBox(

@@ -4,6 +4,7 @@ import 'package:anchor_mobile/domain/changelog.dart';
 import 'package:anchor_mobile/l10n/strings.dart';
 import 'package:anchor_mobile/services/app_updater.dart';
 import 'package:anchor_mobile/services/storage_stats.dart';
+import 'package:anchor_mobile/storage/prefs_store.dart';
 import 'package:anchor_mobile/store/workbench_notifier.dart';
 import 'package:anchor_mobile/sync/repo_path.dart';
 import 'package:anchor_mobile/theme/anchor_tokens.g.dart';
@@ -20,7 +21,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// 设置子页：v1.9.0 起「更新日志」并入「关于锚点」页，不再作为独立子页。
-enum _SettingsPage { main, theme, font, language, storage, about }
+enum _SettingsPage { main, theme, navStyle, font, language, storage, about }
 
 /// 设置页（v1.9.1 起改为全屏页）：
 ///
@@ -151,6 +152,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
     final pageTitle = switch (_page) {
       _SettingsPage.main => s.settings,
       _SettingsPage.theme => s.t('主题设置', 'Theme Settings'),
+      _SettingsPage.navStyle => s.setNavStyle,
       _SettingsPage.font => s.t('字体设置', 'Font Settings'),
       _SettingsPage.language => s.setLanguage,
       _SettingsPage.storage => s.t('存储空间', 'Storage'),
@@ -211,6 +213,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           children: switch (_page) {
             _SettingsPage.main => _buildMainList(context, state, notifier, s),
             _SettingsPage.theme => _buildThemePage(context, state, notifier, s),
+            _SettingsPage.navStyle => _buildNavStylePage(context, state, notifier, s),
             _SettingsPage.font => _buildFontPage(context, state, notifier, s),
             _SettingsPage.language => _buildLanguagePage(context, notifier, s),
             _SettingsPage.storage => _buildStoragePage(context, notifier, s),
@@ -267,6 +270,14 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
           title: s.t('字体设置', 'Font Settings'),
           value: fontLabel,
           onTap: () => setState(() => _page = _SettingsPage.font),
+        ),
+        _NavRow(
+          divider: true,
+          icon: LucideIcons.compass,
+          tint: const Color(0xFF3FB896),
+          title: s.setNavStyle,
+          value: s.navStyleLabel(prefs.navStyle),
+          onTap: () => setState(() => _page = _SettingsPage.navStyle),
         ),
         _NavRow(
           divider: true,
@@ -638,6 +649,126 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                 s.t(
                   '主题、诗境皮肤与强调色仅保存在本机，不随同步写入仓库。',
                   'Theme, poetic skin and accent are stored on this device only and not synced.',
+                ),
+                style: TextStyle(color: t.text3, fontSize: 11, height: 1.55),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _buildNavStylePage(
+    BuildContext context,
+    dynamic state,
+    WorkbenchNotifier notifier,
+    AnchorStrings s,
+  ) {
+    final prefs = state.uiPrefs;
+    final t = context.tokens;
+    final current = UiPrefs.normalizeNavStyle(prefs.navStyle);
+    final options = <({String id, String label, String desc, IconData icon})>[
+      (
+        id: UiPrefs.navStyleWave,
+        label: s.navStyleWave,
+        desc: s.navStyleWaveDesc,
+        icon: LucideIcons.waves,
+      ),
+      (
+        id: UiPrefs.navStyleCapsule,
+        label: s.navStyleCapsule,
+        desc: s.navStyleCapsuleDesc,
+        icon: LucideIcons.panelBottom,
+      ),
+      (
+        id: UiPrefs.navStyleAssistive,
+        label: s.navStyleAssistive,
+        desc: s.navStyleAssistiveDesc,
+        icon: LucideIcons.circleDot,
+      ),
+    ];
+
+    return [
+      _GroupCard(
+        children: List<Widget>.generate(options.length, (i) {
+          final opt = options[i];
+          final selected = opt.id == current;
+          return PressableScale(
+            pressedScale: 0.98,
+            haptics: false,
+            onTap: () {
+              if (selected) return;
+              HapticTap.tap();
+              notifier.updateUiPrefs((p) => p.copyWith(navStyle: opt.id));
+            },
+            child: Column(
+              children: [
+                if (i > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 56),
+                    child: Divider(height: 1, thickness: 0.6, color: t.hairlineSoft),
+                  ),
+                Padding(
+                  key: ValueKey<String>('settings_nav_style_${opt.id}'),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                  child: Row(
+                    children: [
+                      _IconBadge(
+                        icon: opt.icon,
+                        tint: selected ? t.accent : t.text3,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              opt.label,
+                              style: TextStyle(
+                                color: selected ? t.accent : t.text1,
+                                fontSize: 14,
+                                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              opt.desc,
+                              style: TextStyle(color: t.text3, fontSize: 11.5, height: 1.4),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Icon(
+                        selected ? LucideIcons.circleCheck : LucideIcons.circle,
+                        size: 18,
+                        color: selected ? t.accent : t.text4,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        }),
+      ),
+      const SizedBox(height: 12),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Icon(LucideIcons.check, size: 13, color: t.accent),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                s.t(
+                  '导航样式仅保存在本机，不随同步写入仓库。',
+                  'Navigation style is stored on this device only and not synced.',
                 ),
                 style: TextStyle(color: t.text3, fontSize: 11, height: 1.55),
               ),
