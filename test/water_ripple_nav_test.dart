@@ -787,8 +787,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
-      // 校验外层与滑块全圆角胶囊（999）与毛玻璃
-      expect(find.byType(BackdropFilter), findsOneWidget);
+      // 校验外层与滑块全圆角胶囊（999）、无逐帧 BackdropFilter 卡顿，且深色滑块为深邃暗调基底（防绿底绿字回归）
+      expect(find.byType(BackdropFilter), findsNothing);
       final thumbFinder = find.byKey(const ValueKey<String>('liquid_segmented_thumb'));
       expect(thumbFinder, findsOneWidget);
       final thumbContainer = tester.widget<Container>(
@@ -796,6 +796,8 @@ void main() {
       );
       final thumbDeco = thumbContainer.decoration! as BoxDecoration;
       expect(thumbDeco.borderRadius, const BorderRadius.all(Radius.circular(999)));
+      final gradColors = (thumbDeco.gradient! as LinearGradient).colors;
+      expect(gradColors.last.computeLuminance(), lessThan(0.15));
 
       final startX = tester.getCenter(thumbFinder).dx;
       final buildsBeforeTap = parentBuilds;

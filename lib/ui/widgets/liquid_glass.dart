@@ -435,38 +435,34 @@ class _LiquidSegmentedBarState<T> extends State<LiquidSegmentedBar<T>>
     final trackBg = isFlat
         ? t.bgSubtle
         : (isDark
-            ? Color.lerp(t.glass, const Color(0xFF080D13), 0.35)!.withValues(alpha: 0.62)
-            : t.glass.withValues(alpha: 0.68));
+            ? Color.lerp(t.glass, const Color(0xFF070B10), 0.48)!
+                .withValues(alpha: 0.78)
+            : Color.lerp(t.bgSubtle, t.glass, 0.45)!.withValues(alpha: 0.86));
     final trackTopSheen = Color.alphaBlend(
-      (isDark ? Colors.white : t.surface).withValues(alpha: isDark ? 0.09 : 0.34),
+      (isDark ? Colors.white : Colors.white)
+          .withValues(alpha: isDark ? 0.05 : 0.30),
       trackBg,
     );
     final trackBorder = isFlat
         ? t.line
         : (isDark
-            ? Colors.white.withValues(alpha: 0.14)
+            ? Colors.white.withValues(alpha: 0.11)
             : t.hairline.withValues(alpha: 0.92));
 
-    final thumbBase = Color.lerp(
-      t.lens,
-      t.accent,
-      isDark ? 0.18 : 0.08,
-    )!
-        .withValues(alpha: isDark ? 0.92 : 0.97);
-    final thumbPeak = Color.lerp(
-      thumbBase,
-      Color.lerp(t.accent, Colors.white, isDark ? 0.36 : 0.55)!,
-      isDark ? 0.28 : 0.26,
-    )!
-        .withValues(alpha: isDark ? 0.95 : 0.99);
+    // 对齐 PWA `.m-seg-thumb`：深色模式使用深邃暗调玻璃基底（绝不把 13% 透明的 t.lens 放大到 92%），
+    // 保证强调色文字/图标在胶囊上清晰锐利，并带细腻强调色柔光描边与顶部高光。
+    final thumbBase = isDark
+        ? Color.lerp(t.glass, const Color(0xFF080D13), 0.42)!
+            .withValues(alpha: 0.95)
+        : t.surface;
+    final thumbPeak = isDark
+        ? Color.lerp(t.surface, t.text1, 0.09)!.withValues(alpha: 0.94)
+        : Color.lerp(t.surface, Colors.white, 0.65)!;
     final thumbBorder = isFlat
         ? t.accent
-        : Color.lerp(
-            t.accent,
-            isDark ? Colors.white : t.surface,
-            isDark ? 0.24 : 0.14,
-          )!
-            .withValues(alpha: isDark ? 0.52 : 0.40);
+        : (isDark
+            ? Color.lerp(t.accent, t.hairline, 0.46)!.withValues(alpha: 0.82)
+            : Color.lerp(t.accent, t.hairline, 0.62)!);
 
     final innerTrack = SizedBox(
       height: math.max(24.0, widget.height - _innerPadding * 2),
@@ -602,14 +598,11 @@ class _LiquidSegmentedBarState<T> extends State<LiquidSegmentedBar<T>>
       child: innerTrack,
     );
 
+    // 去掉包裹整条滑块的逐帧 BackdropFilter 离屏模糊（安卓中端机高开销导致滑行掉帧），
+    // 改用分层暗调渐变玻璃底 + 顶部折射高光，视觉对齐 PWA 且 60/120fps 零卡顿。
     return ClipRRect(
       borderRadius: _pillRadius,
-      child: isFlat
-          ? trackShell
-          : BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-              child: trackShell,
-            ),
+      child: trackShell,
     );
   }
 }
@@ -644,26 +637,26 @@ class _LiquidSegmentedThumb extends StatelessWidget {
         color: flat ? flatFill : null,
         gradient: flat
             ? null
-            : RadialGradient(
-                center: const Alignment(-0.32, -0.72),
-                radius: 1.45,
+            : LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
                 colors: [thumbPeak, thumbBase],
               ),
         border: Border.all(
           color: thumbBorder,
-          width: flat ? 1.15 : 0.95,
+          width: flat ? 1.15 : 1.0,
         ),
         boxShadow: flat
             ? null
             : [
                 BoxShadow(
-                  color: accent.withValues(alpha: isDark ? 0.22 : 0.12),
+                  color: accent.withValues(alpha: isDark ? 0.18 : 0.12),
                   blurRadius: 10,
-                  offset: const Offset(0, 2),
+                  offset: const Offset(0, 1.5),
                 ),
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.28 : 0.07),
-                  blurRadius: 8,
+                  color: Colors.black.withValues(alpha: isDark ? 0.30 : 0.08),
+                  blurRadius: 10,
                   offset: const Offset(0, 2.5),
                 ),
               ],
@@ -672,21 +665,40 @@ class _LiquidSegmentedThumb extends StatelessWidget {
           ? null
           : ClipRRect(
               borderRadius: _pillRadius,
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: Container(
-                  height: 1.1,
-                  margin: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        Colors.transparent,
-                        Colors.white.withValues(alpha: isDark ? 0.34 : 0.90),
-                        Colors.transparent,
-                      ],
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // 底部强调色柔和径向微光（对齐 PWA `.m-seg-thumb` radial-gradient 50% 88%）
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: RadialGradient(
+                        center: const Alignment(0.0, 0.82),
+                        radius: 1.05,
+                        colors: [
+                          accent.withValues(alpha: isDark ? 0.20 : 0.11),
+                          Colors.transparent,
+                        ],
+                      ),
                     ),
                   ),
-                ),
+                  // 顶部玻璃折射高光丝线
+                  Align(
+                    alignment: Alignment.topCenter,
+                    child: Container(
+                      height: 1.0,
+                      margin: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            Colors.transparent,
+                            Colors.white.withValues(alpha: isDark ? 0.24 : 0.92),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
     );

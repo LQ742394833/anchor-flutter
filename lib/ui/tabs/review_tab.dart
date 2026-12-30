@@ -315,94 +315,114 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                ...visible.map((task) {
-                  final pc = prioColor(task.prio, t);
-                  final proj = ref.read(workbenchProvider).workspace.projects.where((x) => x.id == task.projectId).firstOrNull;
-                  final pm = proj == null ? null : projectColorToFlutter(proj.color);
-                  final secondary = taskSecondaryPreview(title: task.title, note: task.note);
-                  final timeStr = _formatItemTime(task.doneAt, isSingleDay);
-                  return InkWell(
-                    onTap: () => showAnchorPage<void>(
-                      context: context,
-                      builder: (_) => TaskEditorSheet(initialTask: task),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.only(top: 6, right: 7),
-                            child: Container(
-                              width: 7,
-                              height: 7,
-                              decoration: BoxDecoration(color: pc, shape: BoxShape.circle),
-                            ),
-                          ),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  task.title,
-                                  style: TextStyle(color: t.text1, fontSize: 13, fontWeight: FontWeight.w500),
+                for (var i = 0; i < visible.length; i++) ...[
+                  Builder(
+                    builder: (context) {
+                      final task = visible[i];
+                      final pc = prioColor(task.prio, t);
+                      final proj = ref.read(workbenchProvider).workspace.projects.where((x) => x.id == task.projectId).firstOrNull;
+                      final pm = proj == null ? null : projectColorToFlutter(proj.color);
+                      final secondary = taskSecondaryPreview(title: task.title, note: task.note);
+                      final timeStr = _formatItemTime(task.doneAt, isSingleDay);
+                      return InkWell(
+                        onTap: () => showAnchorPage<void>(
+                          context: context,
+                          builder: (_) => TaskEditorSheet(initialTask: task),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 9),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6, right: 7),
+                                child: Container(
+                                  width: 7,
+                                  height: 7,
+                                  decoration: BoxDecoration(color: pc, shape: BoxShape.circle),
                                 ),
-                                const SizedBox(height: 4),
-                                Wrap(
-                                  spacing: 5,
-                                  runSpacing: 3,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
+                              ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                      decoration: BoxDecoration(
-                                        color: t.bgSubtle,
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Text(
-                                        'P${task.prio}',
-                                        style: TextStyle(color: pc, fontSize: 10.5, fontWeight: FontWeight.w600),
-                                      ),
+                                    Text(
+                                      task.title,
+                                      style: TextStyle(color: t.text1, fontSize: 13, fontWeight: FontWeight.w500),
                                     ),
-                                    if (proj != null && pm != null)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                                        decoration: BoxDecoration(
-                                          color: pm.withValues(alpha: 0.14),
-                                          borderRadius: BorderRadius.circular(999),
+                                    const SizedBox(height: 4),
+                                    Wrap(
+                                      spacing: 5,
+                                      runSpacing: 3,
+                                      crossAxisAlignment: WrapCrossAlignment.center,
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                          decoration: BoxDecoration(
+                                            color: t.bgSubtle,
+                                            borderRadius: BorderRadius.circular(6),
+                                          ),
+                                          child: Text(
+                                            'P${task.prio}',
+                                            style: TextStyle(color: pc, fontSize: 10.5, fontWeight: FontWeight.w600),
+                                          ),
                                         ),
+                                        if (proj != null && pm != null)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                            decoration: BoxDecoration(
+                                              color: pm.withValues(alpha: 0.14),
+                                              borderRadius: BorderRadius.circular(999),
+                                            ),
+                                            child: Text(
+                                              proj.name,
+                                              style: TextStyle(color: pm, fontSize: 10.5, fontWeight: FontWeight.w500),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                    if (secondary.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 3),
                                         child: Text(
-                                          proj.name,
-                                          style: TextStyle(color: pm, fontSize: 10.5, fontWeight: FontWeight.w500),
+                                          secondary,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(color: t.text3, fontSize: 11.5),
                                         ),
                                       ),
                                   ],
                                 ),
-                                if (secondary.isNotEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 3),
-                                    child: Text(
-                                      secondary,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(color: t.text3, fontSize: 11.5),
-                                    ),
-                                  ),
+                              ),
+                              if (timeStr.isNotEmpty) ...[
+                                const SizedBox(width: 8),
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 2),
+                                  child: Text(timeStr, style: TextStyle(color: t.text3, fontSize: 11)),
+                                ),
                               ],
-                            ),
+                            ],
                           ),
-                          if (timeStr.isNotEmpty) ...[
-                            const SizedBox(width: 8),
-                            Padding(
-                              padding: const EdgeInsets.only(top: 2),
-                              child: Text(timeStr, style: TextStyle(color: t.text3, fontSize: 11)),
-                            ),
+                        ),
+                      );
+                    },
+                  ),
+                  if (i < visible.length - 1)
+                    Container(
+                      height: 1,
+                      margin: const EdgeInsets.only(left: 14),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            t.hairline,
+                            t.hairline.withValues(alpha: 0.45),
+                            Colors.transparent,
                           ],
-                        ],
+                          stops: const [0.0, 0.78, 1.0],
+                        ),
                       ),
                     ),
-                  );
-                }),
+                ],
                 if (p.doneTasks.length > _donePreviewLimit)
                   _expandToggle(
                     expanded: _showAllDone,

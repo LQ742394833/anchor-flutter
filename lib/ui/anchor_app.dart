@@ -41,20 +41,17 @@ class _AnchorAppState extends ConsumerState<AnchorApp> {
 
   @override
   Widget build(BuildContext context) {
-    // v1.9.4：只订阅主题 / 字号真正用到的 4 个字段（记录按值比较），
-    // 开关「本地待办提醒 / 触感反馈」等无关偏好变化不再重建 MaterialApp 与整棵树，
-    // 修复设置页开关切换卡顿。触感总开关由 WorkbenchNotifier.updateUiPrefs 同步。
+    // 只订阅主题真正用到的 3 个字段（fontScale 下沉到 builder 内局部 Consumer，
+    // 切换字体大小时不再重建 MaterialApp 与浅/深两套 ThemeData，消除字号切换卡顿）。
     final style = ref.watch(workbenchProvider.select((s) => (
       s.uiPrefs.themeMode,
       s.uiPrefs.skinId,
       s.uiPrefs.accentId,
-      s.uiPrefs.fontScale,
     )));
     final prefs = UiPrefs(
       themeMode: style.$1,
       skinId: style.$2,
       accentId: style.$3,
-      fontScale: style.$4,
     );
 
     return MaterialApp(
@@ -64,33 +61,41 @@ class _AnchorAppState extends ConsumerState<AnchorApp> {
       theme: buildAnchorThemeData(prefs: prefs, brightness: Brightness.light),
       darkTheme: buildAnchorThemeData(prefs: prefs, brightness: Brightness.dark),
       builder: (context, child) {
-        final mq = MediaQuery.of(context);
-        return MediaQuery(
-          data: mq.copyWith(
-            textScaler: TextScaler.linear(prefs.textScaleFactor),
-          ),
-          child: Stack(
-            children: [
-              child ?? const SizedBox.shrink(),
-              // Toast 放在 MaterialApp.builder 的局部 Consumer 内：
-              // 既覆盖设置页 / 文档页等新 push 路由，又避免每次弹/收 Toast 重建 MaterialApp 与双套 ThemeData。
-              Consumer(
-                builder: (context, ref, _) {
-                  final toast = ref.watch(
-                    workbenchProvider.select((s) => s.toast),
-                  );
-                  final navStyle = ref.watch(
-                    workbenchProvider.select((s) => s.uiPrefs.navStyle),
-                  );
-                  return AnchorToastOverlay(
-                    toast: toast,
-                    navStyle: navStyle,
-                    onDismiss: () => ref.read(workbenchProvider.notifier).dismissToast(),
-                  );
-                },
+        return Consumer(
+          builder: (context, ref, _) {
+            final fontScale = ref.watch(
+              workbenchProvider.select((s) => s.uiPrefs.fontScale),
+            );
+            final textFactor = UiPrefs(fontScale: fontScale).textScaleFactor;
+            final mq = MediaQuery.of(context);
+            return MediaQuery(
+              data: mq.copyWith(
+                textScaler: TextScaler.linear(textFactor),
               ),
-            ],
-          ),
+              child: Stack(
+                children: [
+                  child ?? const SizedBox.shrink(),
+                  // Toast 放在 MaterialApp.builder 的局部 Consumer 内：
+                  // 既覆盖设置页 / 文档页等新 push 路由，又避免每次弹/收 Toast 重建 MaterialApp 与双套 ThemeData。
+                  Consumer(
+                    builder: (context, ref, _) {
+                      final toast = ref.watch(
+                        workbenchProvider.select((s) => s.toast),
+                      );
+                      final navStyle = ref.watch(
+                        workbenchProvider.select((s) => s.uiPrefs.navStyle),
+                      );
+                      return AnchorToastOverlay(
+                        toast: toast,
+                        navStyle: navStyle,
+                        onDismiss: () => ref.read(workbenchProvider.notifier).dismissToast(),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            );
+          },
         );
       },
       home: const AnchorShell(),
