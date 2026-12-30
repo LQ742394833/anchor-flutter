@@ -77,6 +77,18 @@ String changelogTypeLabel(String type, String lang) =>
 /// 更新日志（按版本倒序，首项为当前版本）。
 const List<ChangelogEntry> kChangelog = <ChangelogEntry>[
   ChangelogEntry(
+    version: '1.12.2',
+    date: '2026-12-30',
+    title: '日程 2D 弹簧液态方囊滑块 + 分段条零延迟起跑与去抖',
+    titleEn: '2D spring liquid calendar slider + zero-latency segmented bars',
+    items: <ChangelogItem>[
+      ChangelogItem(type: 'feat', text: '日程月历与周历同步升级为 2D 临界阻尼弹簧圆润方囊（14dp）液态玻璃滑块，跨行斜滑丝滑无卡顿、切月防乱飞', textEn: 'Upgraded month and week calendar selection to a 2D critically-damped spring rounded-square (14dp) liquid glass slider with smooth diagonal gliding and stable month switching'),
+      ChangelogItem(type: 'opt', text: '优化明暗模式、字体大小、待办视图切换、复盘维度切换 4 处分段条流畅度：滑块零延迟乐观起跑并避让重渲染窗口，关闭默认 200ms 全树主题插值消除掉帧', textEn: 'Smoother segmented bars across theme, font size, task view and review dimension: zero-latency optimistic thumb start, avoiding rebuild windows, and disabling the default 200ms whole-tree theme lerp'),
+      ChangelogItem(type: 'fix', text: '修复复盘页维度切换偶尔触发两次震动反馈的问题', textEn: 'Fixed review dimension switching occasionally triggering haptic feedback twice'),
+      ChangelogItem(type: 'opt', text: '与 PWA 版本号统一为 1.12.2', textEn: 'Aligned version number with PWA at 1.12.2'),
+    ],
+  ),
+  ChangelogEntry(
     version: '1.12.1',
     date: '2026-12-30',
     title: '回收站清空按钮移至右上角（纯图标 + 二次确认）',

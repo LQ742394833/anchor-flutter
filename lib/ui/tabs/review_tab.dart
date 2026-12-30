@@ -745,9 +745,9 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
             // Unified 5-segment frosted glass pill bar (matches PWA)
             LiquidSegmentedBar<String>(
               value: _granularity,
+              deferOnChanged: const Duration(milliseconds: 120),
               options: grans.map((g) => (key: g.$1, label: g.$2)).toList(),
               onChanged: (g) {
-                HapticFeedback.selectionClick();
                 if (g == 'custom') {
                   final todayDt =
                       parseLocalDate(state.today) ?? DateTime.now();

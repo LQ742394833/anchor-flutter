@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -284,6 +285,7 @@ class LiquidSegmentedBar<T> extends StatefulWidget {
     this.icons,
     this.height = 40.0,
     this.flatOverride,
+    this.deferOnChanged = Duration.zero,
   }) : assert(options.length > 0);
 
   final T value;
@@ -299,6 +301,11 @@ class LiquidSegmentedBar<T> extends StatefulWidget {
   /// 仅在需要显式覆盖皮肤平面模式（如单元测试）时传入；默认读取 `context.cardTokens.flat`。
   final bool? flatOverride;
 
+  /// 重负载回调（主题切换、字号重排、大看板/复盘重算）的延迟提交时长。
+  /// 设 > 0 时，滑块点击第 0ms 立即乐观起跑（60/120fps 丝滑滑过主行程），
+  /// 延迟后再通知父级执行重渲染，避免动画首帧与整树重建争抢 CPU。
+  final Duration deferOnChanged;
+
   @override
   State<LiquidSegmentedBar<T>> createState() => _LiquidSegmentedBarState<T>();
 }
@@ -311,6 +318,8 @@ class _LiquidSegmentedBarState<T> extends State<LiquidSegmentedBar<T>>
 
   late final Ticker _ticker;
   late final ValueNotifier<({double x, double vel})> _thumbMotion;
+  late T _activeValue;
+  Timer? _deferTimer;
 
   CriticallyDampedSpring? _spring;
   Duration _springStartElapsed = Duration.zero;
@@ -321,19 +330,21 @@ class _LiquidSegmentedBarState<T> extends State<LiquidSegmentedBar<T>>
   @override
   void initState() {
     super.initState();
+    _activeValue = widget.value;
     _thumbMotion = ValueNotifier<({double x, double vel})>((x: 0.0, vel: 0.0));
     _ticker = createTicker(_onTick);
   }
 
   @override
   void dispose() {
+    _deferTimer?.cancel();
     _ticker.dispose();
     _thumbMotion.dispose();
     super.dispose();
   }
 
   int _selectedIndex() {
-    final idx = widget.options.indexWhere((o) => o.key == widget.value);
+    final idx = widget.options.indexWhere((o) => o.key == _activeValue);
     return idx < 0 ? 0 : idx;
   }
 
@@ -391,9 +402,13 @@ class _LiquidSegmentedBarState<T> extends State<LiquidSegmentedBar<T>>
   @override
   void didUpdateWidget(LiquidSegmentedBar<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final valueChanged = oldWidget.value != widget.value;
+    if (valueChanged) {
+      _deferTimer?.cancel();
+      _activeValue = widget.value;
+    }
     if (_initialized && _lastInnerWidth > 0) {
-      if (oldWidget.value != widget.value ||
-          oldWidget.options.length != widget.options.length) {
+      if (valueChanged || oldWidget.options.length != widget.options.length) {
         _startSpringTo(_slotLeft(_selectedIndex(), _lastInnerWidth));
       }
     }
@@ -525,7 +540,19 @@ class _LiquidSegmentedBarState<T> extends State<LiquidSegmentedBar<T>>
                         pressedScale: 0.95,
                         onTap: () {
                           if (selected) return;
-                          widget.onChanged(opt.key);
+                          _deferTimer?.cancel();
+                          if (widget.deferOnChanged > Duration.zero &&
+                              !disableAnimations) {
+                            setState(() => _activeValue = opt.key);
+                            if (_initialized && _lastInnerWidth > 0) {
+                              _startSpringTo(_slotLeft(i, _lastInnerWidth));
+                            }
+                            _deferTimer = Timer(widget.deferOnChanged, () {
+                              if (mounted) widget.onChanged(opt.key);
+                            });
+                          } else {
+                            widget.onChanged(opt.key);
+                          }
                         },
                         child: Center(
                           child: Padding(

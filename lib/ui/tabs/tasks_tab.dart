@@ -241,6 +241,7 @@ class _TasksTabState extends ConsumerState<TasksTab> {
                 key: const ValueKey<String>('tasks_view_segmented_bar'),
                 value: viewMode,
                 height: 42,
+                deferOnChanged: const Duration(milliseconds: 120),
                 options: [
                   (key: 'list', label: s.t('列表', 'List')),
                   (key: 'status', label: s.t('状态看板', 'Status')),

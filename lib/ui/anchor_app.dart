@@ -58,6 +58,8 @@ class _AnchorAppState extends ConsumerState<AnchorApp> {
       title: 'Anchor',
       debugShowCheckedModeBanner: false,
       themeMode: resolveThemeMode(prefs.themeMode),
+      // 去掉 200ms 默认全树逐帧 ThemeData.lerp（5 个后台页签同时插值导致切换明暗模式严重掉帧）
+      themeAnimationDuration: Duration.zero,
       theme: buildAnchorThemeData(prefs: prefs, brightness: Brightness.light),
       darkTheme: buildAnchorThemeData(prefs: prefs, brightness: Brightness.dark),
       builder: (context, child) {

@@ -433,6 +433,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                 key: const ValueKey<String>('settings_theme_mode_segmented'),
                 value: prefs.themeMode,
                 height: 40,
+                deferOnChanged: const Duration(milliseconds: 140),
                 options: [
                   (key: 'light', label: s.setModeLight),
                   (key: 'dark', label: s.setModeDark),
@@ -793,6 +794,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                 key: const ValueKey<String>('settings_font_scale_segmented'),
                 value: prefs.fontScale,
                 height: 40,
+                deferOnChanged: const Duration(milliseconds: 140),
                 options: fontScaleOptions
                     .map((f) => (key: f.$1, label: f.$2))
                     .toList(growable: false),
