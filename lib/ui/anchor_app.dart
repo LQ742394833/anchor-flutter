@@ -18,7 +18,7 @@ import 'package:anchor_mobile/ui/tabs/tasks_tab.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
 import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
-import 'package:anchor_mobile/ui/widgets/motion.dart';
+import 'package:anchor_mobile/ui/widgets/water_ripple_nav_bar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -97,10 +97,6 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
     with WidgetsBindingObserver {
   Timer? _midnightTimer;
   Timer? _updateCheckTimer;
-
-  /// 底部滑块是否已进入「可动画」状态：首帧为 false（瞬时落位到当前页签），
-  /// 用户第一次切换页签后置 true，之后才播放滑动动画（v1.9.5）。
-  bool _tabIndicatorReady = false;
 
   /// 当前页签（壳层局部状态，v1.9.1 卡顿修复）。
   ///
@@ -360,129 +356,30 @@ class _AnchorShellState extends ConsumerState<AnchorShell>
             ),
           ),
 
-          // Floating Liquid Glass 5-tab bottom capsule (matches PWA .m-floating-tabbar)
+          // 纯平海平线贴底 · 三圆弧水波凹湾悬浮球导航栏（方案 1）
           Positioned(
-            left: 14,
-            right: 14,
-            bottom: MediaQuery.of(context).padding.bottom + 10,
-            child: LiquidGlassSurface(
-              borderRadius: BorderRadius.circular(28),
-              blur: 22,
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-              child: SizedBox(
-                height: 54,
-                child: LayoutBuilder(
-                  builder: (context, box) {
-                    final tabWidth = box.maxWidth / tabMetas.length;
-                    return Stack(
-                      children: [
-                        // 滑动指示器：对齐 PWA 的 420ms 弹性曲线滑块，而不是各页签各自高亮
-                        // v1.9.5：首帧落位瞬时（不播动画），避免首帧宽度未定时滑块从左侧滑出
-                        _TabIndicator(
-                          left: tabWidth * activeTab.index,
-                          width: tabWidth,
-                          isDark: isDark,
-                          animate: _tabIndicatorReady,
-                        ),
-                        Row(
-                          children: tabMetas.map((m) {
-                            final selected = m.tab == activeTab;
-                            return Expanded(
-                              child: PressableScale(
-                                pressedScale: 0.90,
-                                onTap: () {
-                                  if (_activeTab == m.tab) return;
-                                  setState(() {
-                                    _tabIndicatorReady = true;
-                                    _activeTab = m.tab;
-                                  });
-                                  // 只落盘页签名，不写 uiPrefs，避免整树重建
-                                  unawaited(notifier.saveActiveTab(m.tab));
-                                },
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(
-                                      m.icon,
-                                      size: 19,
-                                      color: selected ? t.accent : t.text3,
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      m.label,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: selected ? t.accent : t.text3,
-                                        fontSize: 10.5,
-                                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ),
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: WaterRippleNavBar(
+              items: tabMetas
+                  .map((m) => WaterRippleNavItem(label: m.label, icon: m.icon))
+                  .toList(growable: false),
+              selectedIndex: activeTab.index,
+              onSelect: (index) {
+                final nextTab = tabMetas[index].tab;
+                if (_activeTab == nextTab) return;
+                setState(() {
+                  _activeTab = nextTab;
+                });
+                // 只落盘页签名，不写 uiPrefs，避免整树重建
+                unawaited(notifier.saveActiveTab(nextTab));
+              },
             ),
           ),
 
         ],
       ),
-    );
-  }
-}
-
-/// 底部 5 页签滑动指示器（v1.9.5 抽出）。
-///
-/// [animate] 为 false 时用瞬时 `Positioned` 落位，首帧不播放从 0 滑到当前页签的动画；
-/// 为 true 时用 `AnimatedPositioned`（320ms easeOutCubic，对齐 PWA 的弹性滑块）。
-class _TabIndicator extends StatelessWidget {
-  const _TabIndicator({
-    required this.left,
-    required this.width,
-    required this.isDark,
-    required this.animate,
-  });
-
-  final double left;
-  final double width;
-  final bool isDark;
-  final bool animate;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final decoration = BoxDecoration(
-      color: t.accentSoft.withValues(alpha: isDark ? 0.32 : 0.22),
-      borderRadius: BorderRadius.circular(22),
-      border: Border.all(
-        color: isDark ? Colors.white.withValues(alpha: 0.16) : t.accent.withValues(alpha: 0.28),
-        width: 0.8,
-      ),
-    );
-    if (!animate) {
-      return Positioned(
-        left: left,
-        top: 0,
-        bottom: 0,
-        width: width,
-        child: DecoratedBox(decoration: decoration),
-      );
-    }
-    return AnimatedPositioned(
-      duration: const Duration(milliseconds: 320),
-      curve: Curves.easeOutCubic,
-      left: left,
-      top: 0,
-      bottom: 0,
-      width: width,
-      child: DecoratedBox(decoration: decoration),
     );
   }
 }

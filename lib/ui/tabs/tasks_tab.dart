@@ -11,6 +11,7 @@ import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
 import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
 import 'package:anchor_mobile/ui/widgets/motion.dart';
+import 'package:anchor_mobile/ui/widgets/water_ripple_nav_bar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -283,7 +284,7 @@ class _TasksTabState extends ConsumerState<TasksTab> {
 
         Positioned(
           right: 18,
-          bottom: 94,
+          bottom: MediaQuery.paddingOf(context).bottom + kWaterRippleNavFabBottomOffset,
           child: ScaleOnPress(
             pressedScale: 0.90,
             child: SizedBox(

@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:anchor_mobile/l10n/strings.dart';
 import 'package:anchor_mobile/store/workbench_state.dart';
 import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
+import 'package:anchor_mobile/ui/widgets/water_ripple_nav_bar.dart';
 import 'package:anchor_mobile/theme/anchor_tokens.g.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -500,7 +501,7 @@ class AnchorToastOverlay extends StatelessWidget {
     return Positioned(
       left: 16,
       right: 16,
-      bottom: 92,
+      bottom: MediaQuery.paddingOf(context).bottom + kWaterRippleNavToastBottomOffset,
       child: Material(
         color: Colors.transparent,
         child: Container(

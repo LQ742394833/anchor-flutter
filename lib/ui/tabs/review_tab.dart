@@ -11,6 +11,7 @@ import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
 import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
 import 'package:anchor_mobile/ui/widgets/motion.dart';
+import 'package:anchor_mobile/ui/widgets/water_ripple_nav_bar.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -1067,7 +1068,7 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
         // 统一 44 直径正圆 FAB（与待办 / 知识库 / 随手记一致，带按压缩放反馈）
         Positioned(
           right: 18,
-          bottom: 94,
+          bottom: MediaQuery.paddingOf(context).bottom + kWaterRippleNavFabBottomOffset,
           child: ScaleOnPress(
             pressedScale: 0.90,
             child: SizedBox(
