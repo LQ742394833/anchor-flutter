@@ -234,11 +234,13 @@ class _TasksTabState extends ConsumerState<TasksTab> {
               ),
             ),
 
-            // 3 段切换条（列表 / 状态看板 / 项目看板）：带滑动指示条动画 + 触感反馈的自定义分段控件
+            // 3 段全圆角液态胶囊切换条（列表 / 状态看板 / 项目看板）：临界阻尼弹簧滑块 + 触感反馈
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-              child: _TasksViewSwitch(
+              child: LiquidSegmentedBar<String>(
+                key: const ValueKey<String>('tasks_view_segmented_bar'),
                 value: viewMode,
+                height: 42,
                 options: [
                   (key: 'list', label: s.t('列表', 'List')),
                   (key: 'status', label: s.t('状态看板', 'Status')),
@@ -903,107 +905,6 @@ class _MetaBadge extends StatelessWidget {
           ],
           Text(text, style: TextStyle(color: fg, fontSize: 11, fontWeight: FontWeight.w600)),
         ],
-      ),
-    );
-  }
-}
-
-/// 待办视图切换条（列表 / 状态看板 / 项目看板）：
-/// 与底部导航一致的「滑动指示条 + 320ms easeOutCubic」动画，选中项用强调色，点击带触感反馈。
-/// 写回仍走 `updateUiPrefs`（保持原有持久化路径），不替换其它页面在用的 [LiquidSegmentedBar]。
-class _TasksViewSwitch extends StatelessWidget {
-  const _TasksViewSwitch({
-    required this.value,
-    required this.options,
-    required this.onChanged,
-  });
-
-  final String value;
-  final List<({String key, String label})> options;
-  final ValueChanged<String> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final index = options.indexWhere((o) => o.key == value).clamp(0, options.length - 1);
-
-    return LiquidGlassSurface(
-      borderRadius: BorderRadius.circular(13),
-      blur: 14,
-      showShadow: false,
-      // 对齐 PWA `.ap-lg.ap-lg-field`：桌面/浅色取 `--field`（白色 45%）、深色取 `--field`（黑蓝 48%），
-      // 不再用 `bgCard`（那是卡片纸面，不是字段玻璃）
-      tint: isDark
-          ? const Color(0xFF080D13).withValues(alpha: 0.48)
-          : Colors.white.withValues(alpha: 0.45),
-      padding: const EdgeInsets.all(3),
-      // 顶部 1px 内高光（`.ap-lg` 的 inset 0 1px 0）
-      showTopHighlight: true,
-      child: SizedBox(
-        height: 38,
-        child: LayoutBuilder(
-          builder: (context, box) {
-            final segWidth = box.maxWidth / options.length;
-            return Stack(
-              children: [
-                // 滑动指示条：与 anchor_app 底部导航滑块同一套时长与缓动曲线
-                AnimatedPositioned(
-                  duration: const Duration(milliseconds: 320),
-                  curve: Curves.easeOutCubic,
-                  left: segWidth * index,
-                  top: 0,
-                  bottom: 0,
-                  width: segWidth,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: t.lens.withValues(alpha: isDark ? 0.88 : 0.96),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: isDark ? Colors.white.withValues(alpha: 0.18) : t.hairline,
-                        width: 0.8,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.06),
-                          blurRadius: 6,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                Row(
-                  children: options.map((opt) {
-                    final selected = opt.key == value;
-                    return Expanded(
-                      child: PressableScale(
-                        pressedScale: 0.94,
-                        // 点击即触发一次 HapticTap，已选中时不重复写偏好
-                        onTap: () {
-                          if (selected) return;
-                          onChanged(opt.key);
-                        },
-                        child: Center(
-                          child: AnimatedDefaultTextStyle(
-                            duration: const Duration(milliseconds: 200),
-                            curve: Curves.easeOutCubic,
-                            style: TextStyle(
-                              color: selected ? t.accent : t.text3,
-                              fontSize: 13,
-                              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                            ),
-                            child: Text(opt.label, maxLines: 1, overflow: TextOverflow.ellipsis),
-                          ),
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ],
-            );
-          },
-        ),
       ),
     );
   }

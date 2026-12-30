@@ -77,6 +77,37 @@ String changelogTypeLabel(String type, String lang) =>
 /// 更新日志（按版本倒序，首项为当前版本）。
 const List<ChangelogEntry> kChangelog = <ChangelogEntry>[
   ChangelogEntry(
+    version: '1.11.1',
+    date: '2026-12-30',
+    title: '全圆角液态胶囊分段切换器 + 临界阻尼丝滑滑块动效',
+    titleEn: 'Full-pill liquid glass segmented controls with silky spring slider',
+    items: <ChangelogItem>[
+      ChangelogItem(type: 'opt', text: '待办页「列表 | 状态看板 | 项目看板」切换栏升级为全圆角液态玻璃胶囊造型，临界阻尼弹簧单滑块连续滑移并带轻微速度感横向拉伸', textEn: 'Upgraded the Tasks view switcher (List / Status / Project) to a full-pill liquid glass segmented control with a critically-damped spring thumb and subtle velocity stretch'),
+      ChangelogItem(type: 'opt', text: '设置页中的主题/深浅模式切换、字体大小切换、导航样式切换全面统一为同一套全圆角丝滑液态胶囊分段切换器，动态跟随当前强调色与 11 套诗意皮肤', textEn: 'Unified Theme mode, Font size, and Navigation style switchers in Settings with the same full-pill silky liquid glass segmented control'),
+    ],
+  ),
+  ChangelogEntry(
+    version: '1.11.0',
+    date: '2026-12-30',
+    title: '三模式导航自由切换：水波 9px 排斥 / 液态胶囊 / 悬浮小白点',
+    titleEn: '3 switchable navigation styles: Wave 9px Repulsion, Liquid Capsule & Assistive Ball',
+    items: <ChangelogItem>[
+      ChangelogItem(type: 'feat', text: '设置 → 外观新增「导航样式」三选一切换（水波底栏 / 液态胶囊 / 悬浮球），仅存本机偏好，全部动态跟随当前强调色、深浅色与 11 套诗意皮肤', textEn: 'Added 3 switchable navigation styles in Settings (Wave Bar / Liquid Capsule / Assistive Ball), persisted locally and synced to accent & poetic skins'),
+      ChangelogItem(type: 'feat', text: '水波底栏新增 9px 连续水波排斥微交互，滑动悬浮球时左右相邻页签平滑向两侧让位，边缘页签自动柔性感限幅防贴边', textEn: 'Added 9px continuous water-ripple repulsion micro-interaction on the Wave Bar so adjacent tabs smoothly part away from the gliding orb'),
+      ChangelogItem(type: 'feat', text: '新增悬浮液态玻璃胶囊导航（iOS 26 风格）：临界阻尼弹簧滑动透镜，带速度感横向液态拉伸与顶边折射高光', textEn: 'Added floating Liquid Glass Capsule navigation (iOS 26 style) with critically-damped sliding lens and velocity stretch'),
+      ChangelogItem(type: 'feat', text: '新增悬浮小白点导航（AssistiveTouch 风格）：隐藏底栏释放全屏高度，支持自由拖拽、靠近左右边框自动丝滑变形为竖向圆柱，点击从原位滑飞绽放圆形五宫菜单', textEn: 'Added AssistiveTouch floating ball navigation with full-screen height, free drag, edge vertical cylinder morph, and radial 5-tab menu'),
+    ],
+  ),
+  ChangelogEntry(
+    version: '1.10.0',
+    date: '2026-12-30',
+    title: '纯平海平线水波凹湾悬浮球底部导航',
+    titleEn: 'Flush-bottom water-ripple floating orb navigation bar',
+    items: <ChangelogItem>[
+      ChangelogItem(type: 'feat', text: '底部导航升级为 PC 同源三圆弧 G1 相切水波凹湾与 52px 液态发光悬浮球，采用临界阻尼弹簧零回弹顺滑切换', textEn: 'Upgraded bottom navigation to PC-matched 3-arc G1 tangent concave cove with a 52px glowing liquid orb and critically-damped spring'),
+    ],
+  ),
+  ChangelogEntry(
     version: '1.9.9',
     date: '2026-12-29',
     title: '复盘三卡可点击跳转 + 文档统计与排序对齐 PC 端',

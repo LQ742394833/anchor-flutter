@@ -4,6 +4,8 @@ import 'dart:ui';
 import 'package:anchor_mobile/ui/theme/anchor_card_tokens.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/motion.dart';
+import 'package:anchor_mobile/ui/widgets/water_ripple_nav_bar.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Renders Anchor's signature nautical bathymetric contour wave pattern
@@ -262,76 +264,431 @@ class _LiquidEdgePainter extends CustomPainter {
       old.stops != stops;
 }
 
-/// Shared frosted glass segmented control matching PWA `.ap-lg-field` + `.ap-lg-lens`.
-class LiquidSegmentedBar<T> extends StatelessWidget {
+/// 全圆角液态胶囊分段切换器（v1.11.1 升级）：
+///
+/// 特点：
+/// - 外层轨道与内部激活滑块均采用饱满全圆角胶囊（`BorderRadius.circular(999)`），
+///   外层液态磨砂 + 细描边（`pure-print` 退化为扁平实线框）；
+/// - 独立激活滑块由内部 `Ticker` + 解析临界阻尼弹簧（`omega = 13.5`）连续物理驱动，
+///   滑行过程中叠加速度比例横向液态拉伸 `scaleX = 1.0 + min(0.06, |vel| / 4200)`；
+/// - 滑块带顶部折射高光、细腻投影与动态跟随 `tokens.accent` 的柔光描边，
+///   100% 适配深浅模式、5 档强调色、11 套诗境皮肤与 `pure-print` 退化；
+/// - 仅通过 `ValueListenableBuilder` 局部重绘滑块（零父级重建），并尊重
+///   `MediaQuery.disableAnimationsOf(context)`。
+class LiquidSegmentedBar<T> extends StatefulWidget {
   const LiquidSegmentedBar({
     super.key,
     required this.value,
     required this.options,
     required this.onChanged,
-  });
+    this.icons,
+    this.height = 40.0,
+    this.flatOverride,
+  }) : assert(options.length > 0);
 
   final T value;
   final List<({T key, String label})> options;
   final ValueChanged<T> onChanged;
 
+  /// 可选选项图标映射（展示在文案左侧，与文字同步跟随激活强调色）。
+  final Map<T, IconData>? icons;
+
+  /// 分段条总高度（含上下内边距），默认 `40.0`。
+  final double height;
+
+  /// 仅在需要显式覆盖皮肤平面模式（如单元测试）时传入；默认读取 `context.cardTokens.flat`。
+  final bool? flatOverride;
+
+  @override
+  State<LiquidSegmentedBar<T>> createState() => _LiquidSegmentedBarState<T>();
+}
+
+class _LiquidSegmentedBarState<T> extends State<LiquidSegmentedBar<T>>
+    with SingleTickerProviderStateMixin {
+  static const double _springOmega = 13.5;
+  static const double _innerPadding = 3.5;
+  static const BorderRadius _pillRadius = BorderRadius.all(Radius.circular(999));
+
+  late final Ticker _ticker;
+  late final ValueNotifier<({double x, double vel})> _thumbMotion;
+
+  CriticallyDampedSpring? _spring;
+  Duration _springStartElapsed = Duration.zero;
+  bool _hasStartedElapsed = false;
+  double _lastInnerWidth = 0.0;
+  bool _initialized = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _thumbMotion = ValueNotifier<({double x, double vel})>((x: 0.0, vel: 0.0));
+    _ticker = createTicker(_onTick);
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    _thumbMotion.dispose();
+    super.dispose();
+  }
+
+  int _selectedIndex() {
+    final idx = widget.options.indexWhere((o) => o.key == widget.value);
+    return idx < 0 ? 0 : idx;
+  }
+
+  double _slotLeft(int index, double innerWidth) {
+    final count = widget.options.length;
+    if (count <= 0 || innerWidth <= 0) return 0.0;
+    final clamped = index.clamp(0, count - 1);
+    return clamped * (innerWidth / count);
+  }
+
+  void _startSpringTo(double targetX) {
+    final cur = _thumbMotion.value;
+    final disableAnimations = mounted && MediaQuery.disableAnimationsOf(context);
+    if (disableAnimations || (targetX - cur.x).abs() < 0.01) {
+      _ticker.stop();
+      _spring = null;
+      _thumbMotion.value = (x: targetX, vel: 0.0);
+      return;
+    }
+    _spring = CriticallyDampedSpring(
+      start: cur.x,
+      target: targetX,
+      initialVelocity: cur.vel,
+      omega: _springOmega,
+    );
+    _hasStartedElapsed = false;
+    if (!_ticker.isActive) {
+      _ticker.start();
+    }
+  }
+
+  void _onTick(Duration elapsed) {
+    final spring = _spring;
+    if (spring == null) {
+      _ticker.stop();
+      return;
+    }
+    if (!_hasStartedElapsed) {
+      _springStartElapsed = elapsed;
+      _hasStartedElapsed = true;
+    }
+    final dtSec = (elapsed - _springStartElapsed).inMicroseconds / 1e6;
+    if (spring.isSettled(dtSec)) {
+      _thumbMotion.value = (x: spring.target, vel: 0.0);
+      _spring = null;
+      _ticker.stop();
+      return;
+    }
+    _thumbMotion.value = (
+      x: spring.positionAt(dtSec),
+      vel: spring.velocityAt(dtSec),
+    );
+  }
+
+  @override
+  void didUpdateWidget(LiquidSegmentedBar<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_initialized && _lastInnerWidth > 0) {
+      if (oldWidget.value != widget.value ||
+          oldWidget.options.length != widget.options.length) {
+        _startSpringTo(_slotLeft(_selectedIndex(), _lastInnerWidth));
+      }
+    }
+  }
+
+  void _syncInnerWidth(double innerWidth) {
+    if (innerWidth <= 0) return;
+    if (!_initialized) {
+      _initialized = true;
+      _lastInnerWidth = innerWidth;
+      _thumbMotion.value = (
+        x: _slotLeft(_selectedIndex(), innerWidth),
+        vel: 0.0,
+      );
+      return;
+    }
+    if ((innerWidth - _lastInnerWidth).abs() > 0.5) {
+      final oldW = _lastInnerWidth;
+      _lastInnerWidth = innerWidth;
+      final newTarget = _slotLeft(_selectedIndex(), innerWidth);
+      if (_spring == null) {
+        _thumbMotion.value = (x: newTarget, vel: 0.0);
+      } else {
+        final scaledX = oldW > 0 ? (_thumbMotion.value.x / oldW) * innerWidth : newTarget;
+        _thumbMotion.value = (x: scaledX, vel: 0.0);
+        _startSpringTo(newTarget);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isFlat = widget.flatOverride ?? context.cardTokens.flat;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final selectedIdx = _selectedIndex();
 
-    return LiquidGlassSurface(
-      borderRadius: BorderRadius.circular(13),
-      blur: 14,
-      showShadow: false,
-      tint: t.bgCard.withValues(alpha: isDark ? 0.52 : 0.65),
-      padding: const EdgeInsets.all(3),
-      child: Row(
-        children: options.map((opt) {
-          final sel = opt.key == value;
-          return Expanded(
-            child: InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: () => onChanged(opt.key),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                curve: Curves.easeOutCubic,
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                decoration: sel
-                    ? BoxDecoration(
-                        color: t.lens.withValues(alpha: isDark ? 0.88 : 0.96),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: isDark
-                              ? Colors.white.withValues(alpha: 0.18)
-                              : t.hairline,
-                          width: 0.8,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.06),
-                            blurRadius: 6,
-                            offset: const Offset(0, 2),
+    final trackBg = isFlat
+        ? t.bgSubtle
+        : (isDark
+            ? Color.lerp(t.glass, const Color(0xFF080D13), 0.35)!.withValues(alpha: 0.62)
+            : t.glass.withValues(alpha: 0.68));
+    final trackTopSheen = Color.alphaBlend(
+      (isDark ? Colors.white : t.surface).withValues(alpha: isDark ? 0.09 : 0.34),
+      trackBg,
+    );
+    final trackBorder = isFlat
+        ? t.line
+        : (isDark
+            ? Colors.white.withValues(alpha: 0.14)
+            : t.hairline.withValues(alpha: 0.92));
+
+    final thumbBase = Color.lerp(
+      t.lens,
+      t.accent,
+      isDark ? 0.18 : 0.08,
+    )!
+        .withValues(alpha: isDark ? 0.92 : 0.97);
+    final thumbPeak = Color.lerp(
+      thumbBase,
+      Color.lerp(t.accent, Colors.white, isDark ? 0.36 : 0.55)!,
+      isDark ? 0.28 : 0.26,
+    )!
+        .withValues(alpha: isDark ? 0.95 : 0.99);
+    final thumbBorder = isFlat
+        ? t.accent
+        : Color.lerp(
+            t.accent,
+            isDark ? Colors.white : t.surface,
+            isDark ? 0.24 : 0.14,
+          )!
+            .withValues(alpha: isDark ? 0.52 : 0.40);
+
+    final innerTrack = SizedBox(
+      height: math.max(24.0, widget.height - _innerPadding * 2),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final innerWidth = constraints.maxWidth;
+          final segWidth = innerWidth / widget.options.length;
+          _syncInnerWidth(innerWidth);
+
+          return Stack(
+            clipBehavior: Clip.none,
+            children: [
+              // 1. 连续物理滑块胶囊（临界阻尼弹簧 + 横向液态拉伸，零父级重建）
+              ValueListenableBuilder<({double x, double vel})>(
+                valueListenable: _thumbMotion,
+                builder: (context, motion, child) {
+                  final scaleX = disableAnimations
+                      ? 1.0
+                      : 1.0 + math.min(0.06, motion.vel.abs() / 4200.0);
+                  return Positioned(
+                    left: motion.x,
+                    top: 0,
+                    bottom: 0,
+                    width: segWidth,
+                    child: Transform(
+                      alignment: Alignment.center,
+                      transform: Matrix4.diagonal3Values(scaleX, 1.0, 1.0),
+                      child: child,
+                    ),
+                  );
+                },
+                child: RepaintBoundary(
+                  child: _LiquidSegmentedThumb(
+                    key: const ValueKey<String>('liquid_segmented_thumb'),
+                    flat: isFlat,
+                    isDark: isDark,
+                    flatFill: t.surface,
+                    thumbPeak: thumbPeak,
+                    thumbBase: thumbBase,
+                    thumbBorder: thumbBorder,
+                    accent: t.accent,
+                  ),
+                ),
+              ),
+
+              // 2. 分段选项行
+              Row(
+                children: List<Widget>.generate(widget.options.length, (i) {
+                  final opt = widget.options[i];
+                  final selected = i == selectedIdx;
+                  final icon = widget.icons?[opt.key];
+                  final fg = selected ? t.accent : t.text3;
+
+                  return Expanded(
+                    child: Semantics(
+                      button: true,
+                      selected: selected,
+                      label: opt.label,
+                      child: PressableScale(
+                        pressedScale: 0.95,
+                        onTap: () {
+                          if (selected) return;
+                          widget.onChanged(opt.key);
+                        },
+                        child: Center(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            child: AnimatedScale(
+                              scale: selected ? 1.03 : 1.0,
+                              duration: disableAnimations
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 200),
+                              curve: Curves.easeOutCubic,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  if (icon != null) ...[
+                                    Icon(icon, size: 14, color: fg),
+                                    const SizedBox(width: 4),
+                                  ],
+                                  Flexible(
+                                    child: AnimatedDefaultTextStyle(
+                                      duration: disableAnimations
+                                          ? Duration.zero
+                                          : const Duration(milliseconds: 180),
+                                      curve: Curves.easeOutCubic,
+                                      style: TextStyle(
+                                        color: fg,
+                                        fontSize: 13,
+                                        fontWeight:
+                                            selected ? FontWeight.w700 : FontWeight.w500,
+                                        height: 1.1,
+                                      ),
+                                      child: Text(
+                                        opt.label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
-                        ],
-                      )
-                    : null,
-                alignment: Alignment.center,
-                child: Text(
-                  opt.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: sel ? t.text1 : t.text3,
-                    fontSize: 13,
-                    fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    final trackShell = Container(
+      padding: const EdgeInsets.all(_innerPadding),
+      decoration: BoxDecoration(
+        borderRadius: _pillRadius,
+        color: isFlat ? trackBg : null,
+        gradient: isFlat
+            ? null
+            : LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [trackTopSheen, trackBg],
+                stops: const [0.0, 0.45],
+              ),
+        border: Border.all(color: trackBorder, width: isFlat ? 1.0 : 0.9),
+      ),
+      child: innerTrack,
+    );
+
+    return ClipRRect(
+      borderRadius: _pillRadius,
+      child: isFlat
+          ? trackShell
+          : BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+              child: trackShell,
+            ),
+    );
+  }
+}
+
+class _LiquidSegmentedThumb extends StatelessWidget {
+  const _LiquidSegmentedThumb({
+    super.key,
+    required this.flat,
+    required this.isDark,
+    required this.flatFill,
+    required this.thumbPeak,
+    required this.thumbBase,
+    required this.thumbBorder,
+    required this.accent,
+  });
+
+  final bool flat;
+  final bool isDark;
+  final Color flatFill;
+  final Color thumbPeak;
+  final Color thumbBase;
+  final Color thumbBorder;
+  final Color accent;
+
+  static const BorderRadius _pillRadius = BorderRadius.all(Radius.circular(999));
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: _pillRadius,
+        color: flat ? flatFill : null,
+        gradient: flat
+            ? null
+            : RadialGradient(
+                center: const Alignment(-0.32, -0.72),
+                radius: 1.45,
+                colors: [thumbPeak, thumbBase],
+              ),
+        border: Border.all(
+          color: thumbBorder,
+          width: flat ? 1.15 : 0.95,
+        ),
+        boxShadow: flat
+            ? null
+            : [
+                BoxShadow(
+                  color: accent.withValues(alpha: isDark ? 0.22 : 0.12),
+                  blurRadius: 10,
+                  offset: const Offset(0, 2),
+                ),
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.28 : 0.07),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2.5),
+                ),
+              ],
+      ),
+      child: flat
+          ? null
+          : ClipRRect(
+              borderRadius: _pillRadius,
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: Container(
+                  height: 1.1,
+                  margin: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        Colors.transparent,
+                        Colors.white.withValues(alpha: isDark ? 0.34 : 0.90),
+                        Colors.transparent,
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-          );
-        }).toList(),
-      ),
     );
   }
 }

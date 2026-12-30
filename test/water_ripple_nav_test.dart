@@ -5,6 +5,7 @@ import 'package:anchor_mobile/theme/anchor_tokens.g.dart';
 import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/assistive_touch_nav.dart';
 import 'package:anchor_mobile/ui/widgets/liquid_capsule_nav_bar.dart';
+import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
 import 'package:anchor_mobile/ui/widgets/water_ripple_nav_bar.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -732,6 +733,127 @@ void main() {
         expect(find.byType(LiquidCapsuleNavBar), mode == UiPrefs.navStyleCapsule ? findsOneWidget : findsNothing);
         expect(find.byType(AssistiveTouchNav), mode == UiPrefs.navStyleAssistive ? findsOneWidget : findsNothing);
       }
+    });
+  });
+
+  group('LiquidSegmentedBar 全圆角液态胶囊分段切换器', () {
+    testWidgets('全圆角 999 造型、弹簧滑块平滑移动零父级重建、支持图标且 pure-print 退化扁平', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      var value = 'list';
+      var parentBuilds = 0;
+
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) {
+            parentBuilds++;
+            final prefs = const UiPrefs(
+              themeMode: 'dark',
+              skinId: 'nautical',
+              accentId: 'brass',
+            );
+            return MaterialApp(
+              theme: buildAnchorThemeData(prefs: prefs, brightness: Brightness.dark),
+              home: Scaffold(
+                body: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: LiquidSegmentedBar<String>(
+                      value: value,
+                      options: const [
+                        (key: 'list', label: '列表'),
+                        (key: 'status', label: '状态看板'),
+                        (key: 'project', label: '项目看板'),
+                      ],
+                      icons: const {
+                        'list': LucideIcons.waves,
+                        'status': LucideIcons.panelBottom,
+                        'project': LucideIcons.circleDot,
+                      },
+                      onChanged: (next) => setState(() => value = next),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      // 校验外层与滑块全圆角胶囊（999）与毛玻璃
+      expect(find.byType(BackdropFilter), findsOneWidget);
+      final thumbFinder = find.byKey(const ValueKey<String>('liquid_segmented_thumb'));
+      expect(thumbFinder, findsOneWidget);
+      final thumbContainer = tester.widget<Container>(
+        find.descendant(of: thumbFinder, matching: find.byType(Container)).first,
+      );
+      final thumbDeco = thumbContainer.decoration! as BoxDecoration;
+      expect(thumbDeco.borderRadius, const BorderRadius.all(Radius.circular(999)));
+
+      final startX = tester.getCenter(thumbFinder).dx;
+      final buildsBeforeTap = parentBuilds;
+
+      // 点击最右侧「项目看板」，触发弹簧滑行且动画期间零父级重建
+      await tester.tap(find.text('项目看板'));
+      await tester.pump();
+      expect(value, 'project');
+      expect(parentBuilds, buildsBeforeTap + 1);
+
+      var prevX = tester.getCenter(thumbFinder).dx;
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 40));
+        final curX = tester.getCenter(thumbFinder).dx;
+        expect(curX, greaterThanOrEqualTo(prevX - 0.01));
+        prevX = curX;
+      }
+      expect(parentBuilds, buildsBeforeTap + 1);
+
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(thumbFinder).dx, greaterThan(startX + 180));
+      expect(parentBuilds, buildsBeforeTap + 1);
+
+      // pure-print 墨水屏退化：去除 BackdropFilter 与阴影/渐变
+      const flatPrefs = UiPrefs(
+        themeMode: 'light',
+        skinId: 'pure-print',
+        accentId: 'graphite',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAnchorThemeData(prefs: flatPrefs, brightness: Brightness.light),
+          home: Scaffold(
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: LiquidSegmentedBar<String>(
+                  value: 'md',
+                  options: const [
+                    (key: 'sm', label: '小'),
+                    (key: 'md', label: '标准'),
+                    (key: 'lg', label: '大'),
+                    (key: 'xl', label: '特大'),
+                  ],
+                  onChanged: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(BackdropFilter), findsNothing);
+      final flatThumb = tester.widget<Container>(
+        find.descendant(of: thumbFinder, matching: find.byType(Container)).first,
+      );
+      final flatDeco = flatThumb.decoration! as BoxDecoration;
+      expect(flatDeco.gradient, isNull);
+      expect(flatDeco.boxShadow, isNull);
     });
   });
 }

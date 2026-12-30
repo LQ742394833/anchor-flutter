@@ -427,44 +427,17 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(s.setMode, style: TextStyle(color: t.text1, fontSize: 13.5, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  color: t.bgSubtle,
-                  borderRadius: BorderRadius.circular(11),
-                ),
-                child: Row(
-                  children: [
-                    ('light', s.setModeLight),
-                    ('dark', s.setModeDark),
-                    ('system', s.t('自动', 'Auto')),
-                  ].map((item) {
-                    final sel = prefs.themeMode == item.$1;
-                    return Expanded(
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(8),
-                        onTap: () => notifier.updateUiPrefs((p) => p.copyWith(themeMode: item.$1)),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 7),
-                          decoration: BoxDecoration(
-                            color: sel ? t.bgCardSolid : Colors.transparent,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            item.$2,
-                            style: TextStyle(
-                              color: sel ? t.text1 : t.text3,
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
+              const SizedBox(height: 10),
+              LiquidSegmentedBar<String>(
+                key: const ValueKey<String>('settings_theme_mode_segmented'),
+                value: prefs.themeMode,
+                height: 40,
+                options: [
+                  (key: 'light', label: s.setModeLight),
+                  (key: 'dark', label: s.setModeDark),
+                  (key: 'system', label: s.t('自动', 'Auto')),
+                ],
+                onChanged: (mode) => notifier.updateUiPrefs((p) => p.copyWith(themeMode: mode)),
               ),
             ],
           ),
@@ -688,70 +661,76 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
         icon: LucideIcons.circleDot,
       ),
     ];
+    final activeOpt = options.firstWhere((o) => o.id == current, orElse: () => options.first);
 
     return [
       _GroupCard(
-        children: List<Widget>.generate(options.length, (i) {
-          final opt = options[i];
-          final selected = opt.id == current;
-          return PressableScale(
-            pressedScale: 0.98,
-            haptics: false,
-            onTap: () {
-              if (selected) return;
-              HapticTap.tap();
-              notifier.updateUiPrefs((p) => p.copyWith(navStyle: opt.id));
-            },
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (i > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 56),
-                    child: Divider(height: 1, thickness: 0.6, color: t.hairlineSoft),
-                  ),
-                Padding(
-                  key: ValueKey<String>('settings_nav_style_${opt.id}'),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-                  child: Row(
+                Text(
+                  s.setNavStyle,
+                  style: TextStyle(color: t.text1, fontSize: 13.5, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 10),
+                LiquidSegmentedBar<String>(
+                  key: const ValueKey<String>('settings_nav_style_segmented'),
+                  value: current,
+                  height: 42,
+                  options: options
+                      .map((o) => (key: o.id, label: o.label))
+                      .toList(growable: false),
+                  icons: <String, IconData>{
+                    for (final o in options) o.id: o.icon,
+                  },
+                  onChanged: (next) {
+                    if (next == current) return;
+                    notifier.updateUiPrefs((p) => p.copyWith(navStyle: next));
+                  },
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      // 当前选中导航样式的简要说明卡片
+      _GroupCard(
+        children: [
+          Padding(
+            key: ValueKey<String>('settings_nav_style_desc_${activeOpt.id}'),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            child: Row(
+              children: [
+                _IconBadge(icon: activeOpt.icon, tint: t.accent),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _IconBadge(
-                        icon: opt.icon,
-                        tint: selected ? t.accent : t.text3,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              opt.label,
-                              style: TextStyle(
-                                color: selected ? t.accent : t.text1,
-                                fontSize: 14,
-                                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              opt.desc,
-                              style: TextStyle(color: t.text3, fontSize: 11.5, height: 1.4),
-                            ),
-                          ],
+                      Text(
+                        activeOpt.label,
+                        style: TextStyle(
+                          color: t.text1,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Icon(
-                        selected ? LucideIcons.circleCheck : LucideIcons.circle,
-                        size: 18,
-                        color: selected ? t.accent : t.text4,
+                      const SizedBox(height: 3),
+                      Text(
+                        activeOpt.desc,
+                        style: TextStyle(color: t.text3, fontSize: 12, height: 1.45),
                       ),
                     ],
                   ),
                 ),
               ],
             ),
-          );
-        }),
+          ),
+        ],
       ),
       const SizedBox(height: 12),
       Padding(
@@ -804,36 +783,14 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
             children: [
               Text(s.setFontScale, style: TextStyle(color: t.text1, fontSize: 13.5, fontWeight: FontWeight.w600)),
               const SizedBox(height: 10),
-              Row(
-                children: fontScaleOptions.map((f) {
-                  final sel = prefs.fontScale == f.$1;
-                  return Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 3),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(10),
-                        onTap: () => notifier.updateUiPrefs((p) => p.copyWith(fontScale: f.$1)),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 9),
-                          decoration: BoxDecoration(
-                            color: sel ? t.accentSoft : t.bgSubtle,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: sel ? t.accent : t.hairline),
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            f.$2,
-                            style: TextStyle(
-                              color: sel ? t.accent : t.text2,
-                              fontSize: 13,
-                              fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
+              LiquidSegmentedBar<String>(
+                key: const ValueKey<String>('settings_font_scale_segmented'),
+                value: prefs.fontScale,
+                height: 40,
+                options: fontScaleOptions
+                    .map((f) => (key: f.$1, label: f.$2))
+                    .toList(growable: false),
+                onChanged: (scale) => notifier.updateUiPrefs((p) => p.copyWith(fontScale: scale)),
               ),
             ],
           ),
