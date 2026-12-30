@@ -41,6 +41,73 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
   static const int _createdPreviewLimit = 12;
   static const int _docsPreviewLimit = 12;
 
+  String _formatCustomDateLabel(String ymd, String lang) {
+    final dt = parseLocalDate(ymd);
+    if (dt == null) return ymd;
+    if (lang == 'en') return ymd;
+    return '${dt.year}年${dt.month}月${dt.day}日';
+  }
+
+  Future<void> _pickCustomDate({
+    required bool isStart,
+    required ReviewPeriod period,
+    required AnchorTokens t,
+    required String lang,
+  }) async {
+    final curStart = parseLocalDate(_customStart ?? period.startDate) ??
+        DateTime.now().subtract(const Duration(days: 6));
+    final curEnd =
+        parseLocalDate(_customEnd ?? period.endDate) ?? DateTime.now();
+    final initial = isStart ? curStart : curEnd;
+    final firstDate = isStart ? DateTime(2020) : curStart;
+    final lastDate = isStart ? curEnd : DateTime(2100);
+    final safeInitial = initial.isBefore(firstDate)
+        ? firstDate
+        : (initial.isAfter(lastDate) ? lastDate : initial);
+
+    final baseTheme = Theme.of(context);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: safeInitial,
+      firstDate: firstDate,
+      lastDate: lastDate,
+      helpText: isStart
+          ? (lang == 'en' ? 'Start Date' : '选择开始日期')
+          : (lang == 'en' ? 'End Date' : '选择结束日期'),
+      cancelText: lang == 'en' ? 'Cancel' : '取消',
+      confirmText: lang == 'en' ? 'OK' : '确定',
+      builder: (ctx, child) {
+        return Theme(
+          data: baseTheme.copyWith(
+            colorScheme: baseTheme.colorScheme.copyWith(
+              primary: t.accent,
+              onPrimary: t.accentInk,
+              surface: t.surface,
+              onSurface: t.text1,
+            ),
+            dialogTheme: DialogThemeData(
+              backgroundColor: t.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        if (isStart) {
+          _customStart = formatDate(picked);
+        } else {
+          _customEnd = formatDate(picked);
+        }
+        _expandHeatmap = false;
+      });
+    }
+  }
+
   /// 明细条目的时间展示：单日为 HH:mm，其余为 MM/DD（对齐 PWA `formatItemTime`）
   String _formatItemTime(int? ts, bool singleDay) {
     if (ts == null || ts <= 0) return '';
@@ -658,26 +725,20 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
             LiquidSegmentedBar<String>(
               value: _granularity,
               options: grans.map((g) => (key: g.$1, label: g.$2)).toList(),
-              onChanged: (g) async {
+              onChanged: (g) {
+                HapticFeedback.selectionClick();
                 if (g == 'custom') {
-                  final range = await showDateRangePicker(
-                    context: context,
-                    firstDate: DateTime(2020),
-                    lastDate: DateTime(2100),
-                    initialDateRange: DateTimeRange(
-                      start: parseLocalDate(period.startDate) ??
-                          DateTime.now().subtract(const Duration(days: 6)),
-                      end: parseLocalDate(period.endDate) ?? DateTime.now(),
-                    ),
-                  );
-                  if (range != null && mounted) {
-                    setState(() {
-                      _granularity = 'custom';
-                      _customStart = formatDate(range.start);
-                      _customEnd = formatDate(range.end);
-                      _expandHeatmap = false;
-                    });
-                  }
+                  final todayDt =
+                      parseLocalDate(state.today) ?? DateTime.now();
+                  setState(() {
+                    _granularity = 'custom';
+                    _customStart ??= formatDate(
+                      todayDt.subtract(const Duration(days: 6)),
+                    );
+                    _customEnd ??= formatDate(todayDt);
+                    _offset = 0;
+                    _expandHeatmap = false;
+                  });
                 } else {
                   setState(() {
                     _granularity = g;
@@ -689,40 +750,77 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
             ),
             const SizedBox(height: 12),
 
-            // Period navigator: < | 2026-W52 + range | >
-            Row(
-              children: [
-                _SquareNavBtn(
-                  icon: LucideIcons.chevronLeft,
-                  onTap: () => setState(() {
-                    _offset--;
-                    _expandHeatmap = false;
-                  }),
-                ),
-                Expanded(
-                  child: Column(
-                    children: [
-                      Text(
-                        period.label,
-                        style: TextStyle(color: t.text1, fontSize: 16, fontWeight: FontWeight.w700),
+            // Custom date range dual cards (matches PWA) or period navigator: < | label + range | >
+            if (_granularity == 'custom')
+              Row(
+                children: [
+                  Expanded(
+                    child: _CustomDateCard(
+                      label: _formatCustomDateLabel(
+                        _customStart ?? period.startDate,
+                        state.uiPrefs.lang,
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${period.startDate} ~ ${period.endDate}',
-                        style: TextStyle(color: t.text3, fontSize: 11.5),
+                      accented: true,
+                      onTap: () => _pickCustomDate(
+                        isStart: true,
+                        period: period,
+                        t: t,
+                        lang: state.uiPrefs.lang,
                       ),
-                    ],
+                    ),
                   ),
-                ),
-                _SquareNavBtn(
-                  icon: LucideIcons.chevronRight,
-                  onTap: () => setState(() {
-                    _offset++;
-                    _expandHeatmap = false;
-                  }),
-                ),
-              ],
-            ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _CustomDateCard(
+                      label: _formatCustomDateLabel(
+                        _customEnd ?? period.endDate,
+                        state.uiPrefs.lang,
+                      ),
+                      accented: false,
+                      onTap: () => _pickCustomDate(
+                        isStart: false,
+                        period: period,
+                        t: t,
+                        lang: state.uiPrefs.lang,
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            else
+              Row(
+                children: [
+                  _SquareNavBtn(
+                    icon: LucideIcons.chevronLeft,
+                    onTap: () => setState(() {
+                      _offset--;
+                      _expandHeatmap = false;
+                    }),
+                  ),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        Text(
+                          period.label,
+                          style: TextStyle(color: t.text1, fontSize: 16, fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${period.startDate} ~ ${period.endDate}',
+                          style: TextStyle(color: t.text3, fontSize: 11.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                  _SquareNavBtn(
+                    icon: LucideIcons.chevronRight,
+                    onTap: () => setState(() {
+                      _offset++;
+                      _expandHeatmap = false;
+                    }),
+                  ),
+                ],
+              ),
             const SizedBox(height: 16),
 
             // "个人复盘 · 最多的一天" header + inline Archive pill button
@@ -1172,5 +1270,66 @@ class _VertDivider extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(width: 0.6, margin: const EdgeInsets.symmetric(vertical: 4), color: color);
+  }
+}
+
+/// 自定义复盘日期区间双卡片（对齐 PWA 双日期选择器样式，点击弹出单日历选择）
+class _CustomDateCard extends StatelessWidget {
+  const _CustomDateCard({
+    required this.label,
+    required this.accented,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool accented;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Material(
+      color: t.surface,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          height: 44,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: accented ? t.accent.withValues(alpha: 0.72) : t.hairline,
+              width: accented ? 1.1 : 0.85,
+            ),
+          ),
+          alignment: Alignment.centerLeft,
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: t.text1,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(
+                LucideIcons.calendar,
+                size: 14,
+                color: accented ? t.accent : t.text3,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
