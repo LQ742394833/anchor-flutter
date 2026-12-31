@@ -14,11 +14,9 @@ import 'package:material_ui/material_ui.dart';
 /// 设置页「导航样式」实时可交互预览卡（高度 200dp）。
 ///
 /// 随当前选中的 [navStyle] 实时渲染对应样式的可交互迷你画布：
-/// - `wave`：真实三圆弧 G1 相切凹湾几何（复用 [computeBottomWaveGeometry]）+ 渐变发光弧线
-///   + 临界阻尼弹簧悬浮球 + 邻项水波排斥微交互，支持直接点按 5 个页签试手感；
-/// - `capsule`：底部悬浮磨砂胶囊 + 临界阻尼弹簧滑动透镜，支持直接点按 5 个页签试手感；
-/// - `assistive`：展示隐藏底栏后多出的全屏空间 + 左侧 9×42dp 贴边竖向圆柱 + 中央圆形五宫菜单示意
-///   + 右下角迷你悬浮球。
+/// - `wave`：底部常驻导航栏，选中项轻盈浮起并带柔和光晕，支持直接点按 5 个页签试手感；
+/// - `capsule`：底部悬浮磨砂胶囊，切换时滑块顺滑跟随，支持直接点按 5 个页签试手感；
+/// - `assistive`：展示隐藏底栏后多出的全屏空间 + 左侧贴边收纳条 + 中央圆形五宫菜单示意 + 右下角迷你悬浮球。
 class NavStylePreview extends StatefulWidget {
   const NavStylePreview({
     super.key,

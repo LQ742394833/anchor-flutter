@@ -77,6 +77,24 @@ String changelogTypeLabel(String type, String lang) =>
 /// 更新日志（按版本倒序，首项为当前版本）。
 const List<ChangelogEntry> kChangelog = <ChangelogEntry>[
   ChangelogEntry(
+    version: '1.13.0',
+    date: '2026-12-31',
+    title: '待办/日程手势效率升级 + 复盘长图海报与知识星球体验打磨',
+    titleEn: 'Swipe gestures & efficiency upgrades + review poster & knowledge planet polish',
+    items: <ChangelogItem>[
+      ChangelogItem(type: 'opt', text: '待办与复盘副文本智能去重，自动剥离开头重复的主标题文字（含连续多行重复），只保留精简来源与正文', textEn: 'Smart deduplication of secondary text in tasks and reviews strips repeated leading titles (including consecutive duplicate lines), keeping only concise source and body'),
+      ChangelogItem(type: 'feat', text: '新增横向滑动手势：待办与日程卡片支持右滑完成/重开、左滑快捷改期，带方向锁与阈值触感反馈', textEn: 'Added swipe gestures on task and schedule cards: swipe right to complete/reopen, swipe left to reschedule, with direction lock and threshold haptics'),
+      ChangelogItem(type: 'opt', text: '待办、日程、复盘列表滚动时右下角悬浮按钮自动缩小半透明避让，底部留足安全距离', textEn: 'Floating action button shrinks and turns translucent while scrolling task, schedule and review lists, with extra bottom safe spacing'),
+      ChangelogItem(type: 'opt', text: '待办状态看板底部补齐可点击列名称，今日为 0 时展示温暖总结引导卡；日程选中日补「共 N 项」计数角标与「隐藏已完成」轻切换', textEn: 'Added tappable column labels to the task status board and a warm summary card when today is empty; selected date now shows an item-count badge and a Hide Completed toggle'),
+      ChangelogItem(type: 'opt', text: '随手记新建页空正文禁用保存、去掉桌面端 resize 拖拽角，新增常用 #标签 快捷点选条', textEn: 'Note editor disables saving on empty body, removes the desktop resize handle, and adds a quick-pick bar for common #tags'),
+      ChangelogItem(type: 'feat', text: '复盘 KPI 完成率改 44×44 迷你圆环进度，28 天热力图补齐周一~周日列头与点击日期磨砂浮层提示，明细长标题限制 2 行省略', textEn: 'Review KPI completion now uses a 44x44 mini ring, the 28-day heatmap adds Mon-Sun headers and a frosted tooltip on tap, and long detail titles clamp to two lines'),
+      ChangelogItem(type: 'feat', text: '新增纯离线复盘磨砂长图海报一键导出（KPI 圆环、28 天热力图、项目精力分布、最多 30 条已完成待办、25 条新建待办与 20 篇知识库文档）', textEn: 'Added one-tap fully offline frosted review poster export (KPI ring, 28-day heatmap, project energy split, up to 30 completed tasks, 25 new tasks and 20 knowledge docs)'),
+      ChangelogItem(type: 'opt', text: '知识星球去除重复返回键，未扫描时底部浮出引导胶囊，扫描中展示中心脉冲雷达光环，并加入 Gitee 限流节流（2 并发 + 120ms 间隔 + 退避重试 + 连续失败 5 次自动熔断续扫）', textEn: 'Knowledge Planet removes duplicate back buttons, shows a bottom guidance pill before scanning and a pulsing radar halo while scanning, plus Gitee throttling (2 concurrent requests, 120ms spacing, backoff retry and circuit-break resume after 5 consecutive failures)'),
+      ChangelogItem(type: 'opt', text: '知识库搜索占位符精简为「搜索文档标题或正文…」并去除重复新建入口；设置页导航样式说明去工程术语，字体设置升级为真实待办小卡 + 正文段落预览', textEn: 'Simplified knowledge search placeholder and removed duplicate create entry; settings navigation copy drops engineering jargon and font settings preview a real task card plus body paragraph'),
+      ChangelogItem(type: 'opt', text: '与 PWA 版本号统一为 1.13.0', textEn: 'Aligned version number with PWA at 1.13.0'),
+    ],
+  ),
+  ChangelogEntry(
     version: '1.12.3',
     date: '2026-12-30',
     title: '日程方格与弹簧优化 + 四处分段切换卡顿根治',

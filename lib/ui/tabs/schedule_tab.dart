@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:anchor_mobile/domain/date.dart';
@@ -12,6 +13,7 @@ import 'package:anchor_mobile/ui/theme/anchor_theme.dart';
 import 'package:anchor_mobile/ui/widgets/common_ui.dart';
 import 'package:anchor_mobile/ui/widgets/liquid_glass.dart';
 import 'package:anchor_mobile/ui/widgets/motion.dart';
+import 'package:anchor_mobile/ui/widgets/swipeable_task_row.dart';
 import 'package:anchor_mobile/ui/widgets/water_ripple_nav_bar.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -28,6 +30,9 @@ class ScheduleTab extends ConsumerStatefulWidget {
 class _ScheduleTabState extends ConsumerState<ScheduleTab> {
   late String _selectedDate;
   bool _showUnscheduled = false;
+  bool _hideCompleted = false;
+  bool _fabReceded = false;
+  Timer? _fabRestoreTimer;
 
   // 日历任务计数记忆缓存：避免后台页签因无关 uiPrefs 重建时重复遍历全量任务
   List<Task>? _cacheTasks;
@@ -38,6 +43,105 @@ class _ScheduleTabState extends ConsumerState<ScheduleTab> {
   void initState() {
     super.initState();
     _selectedDate = todayStr();
+  }
+
+  @override
+  void dispose() {
+    _fabRestoreTimer?.cancel();
+    super.dispose();
+  }
+
+  bool _handleScrollNotification(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical) return false;
+    if (notification is ScrollUpdateNotification &&
+        (notification.scrollDelta?.abs() ?? 0) > 0.5) {
+      _fabRestoreTimer?.cancel();
+      if (!_fabReceded) {
+        setState(() => _fabReceded = true);
+      }
+      _fabRestoreTimer = Timer(const Duration(milliseconds: 320), () {
+        if (!mounted) return;
+        if (_fabReceded) setState(() => _fabReceded = false);
+      });
+    } else if (notification is ScrollEndNotification && _fabReceded) {
+      _fabRestoreTimer?.cancel();
+      _fabRestoreTimer = Timer(const Duration(milliseconds: 320), () {
+        if (!mounted) return;
+        if (_fabReceded) setState(() => _fabReceded = false);
+      });
+    }
+    return false;
+  }
+
+  Future<void> _showQuickReschedule(Task task, String today, AnchorStrings s) async {
+    final notifier = ref.read(workbenchProvider.notifier);
+    final t = context.tokens;
+    final wStart = weekStart(today);
+    final weekend = shiftDate(wStart, 5);
+    final nextMon = shiftDate(wStart, 7);
+
+    await showAnchorSheet<void>(
+      context: context,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8, left: 4),
+              child: Text(
+                s.t('快速改期：${task.title}', 'Quick Reschedule: ${task.title}'),
+                style: TextStyle(color: t.text2, fontSize: 13.5, fontWeight: FontWeight.w600),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            ListTile(
+              leading: Icon(LucideIcons.sun, size: 18, color: t.accent),
+              title: Text('${s.today} ($today)'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                notifier.updateTaskDue(task.id, today);
+              },
+            ),
+            ListTile(
+              leading: Icon(LucideIcons.sunrise, size: 18, color: t.statusOrange),
+              title: Text('${s.tomorrow} (${shiftDate(today, 1)})'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                notifier.updateTaskDue(task.id, shiftDate(today, 1));
+              },
+            ),
+            ListTile(
+              leading: Icon(LucideIcons.calendar, size: 18, color: t.statusSky),
+              title: Text(s.t('本周末 ($weekend)', 'This Weekend ($weekend)')),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                notifier.updateTaskDue(task.id, weekend);
+              },
+            ),
+            ListTile(
+              leading: Icon(LucideIcons.calendarArrowUp, size: 18, color: t.statusGreen),
+              title: Text(s.t('下周一 ($nextMon)', 'Next Monday ($nextMon)')),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                notifier.updateTaskDue(task.id, nextMon);
+              },
+            ),
+            if (task.due.isNotEmpty)
+              ListTile(
+                leading: Icon(LucideIcons.calendarOff, size: 18, color: t.text3),
+                title: Text(s.clearDate),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  notifier.updateTaskDue(task.id, '');
+                },
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -71,6 +175,12 @@ class _ScheduleTabState extends ConsumerState<ScheduleTab> {
       for (final p in state.workspace.projects.where((p) => p.isActive)) p.id: p,
     };
 
+    final completedDayCount = dayTasks.where((e) => e.done).length;
+    final visibleDayTasks = _hideCompleted
+        ? dayTasks.where((e) => !e.done).toList()
+        : dayTasks;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+
     final anchorMonth = _selectedDate.substring(0, 7);
     final weekHeaders = state.uiPrefs.lang == 'en'
         ? const ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -78,9 +188,16 @@ class _ScheduleTabState extends ConsumerState<ScheduleTab> {
 
     return Stack(
       children: [
-        ListView(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
-          children: [
+        NotificationListener<ScrollNotification>(
+          onNotification: _handleScrollNotification,
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              4,
+              16,
+              MediaQuery.paddingOf(context).bottom + 148,
+            ),
+            children: [
         // Calendar Header
         Row(
           children: [
@@ -193,17 +310,40 @@ class _ScheduleTabState extends ConsumerState<ScheduleTab> {
 
         const SizedBox(height: 16),
 
-        // Selected day header：日期 + 星期，下方补农历全称（对齐 PWA）
+        // Selected day header：日期 + 星期 + 「共 N 项」计数角标 + 「隐藏/显示已完成」胶囊
         Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '$_selectedDate · ${weekdayLabel(_selectedDate, lang: state.uiPrefs.lang)}',
-                    style: TextStyle(color: t.text1, fontSize: 14.5, fontWeight: FontWeight.w600),
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      Text(
+                        '$_selectedDate · ${weekdayLabel(_selectedDate, lang: state.uiPrefs.lang)}',
+                        style: TextStyle(color: t.text1, fontSize: 14.5, fontWeight: FontWeight.w600),
+                      ),
+                      Container(
+                        key: const ValueKey<String>('schedule_day_count_badge'),
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+                        decoration: BoxDecoration(
+                          color: t.bgSubtle,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          s.t('共 ${dayTasks.length} 项', '${dayTasks.length} total'),
+                          style: TextStyle(
+                            color: t.text2,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   if (state.uiPrefs.lang == 'zh' && getLunarDate(_selectedDate) != null)
                     Padding(
@@ -216,6 +356,34 @@ class _ScheduleTabState extends ConsumerState<ScheduleTab> {
                 ],
               ),
             ),
+            if (completedDayCount > 0) ...[
+              const SizedBox(width: 8),
+              InkWell(
+                key: const ValueKey<String>('schedule_toggle_completed'),
+                borderRadius: BorderRadius.circular(999),
+                onTap: () {
+                  HapticTap.tap();
+                  setState(() => _hideCompleted = !_hideCompleted);
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+                  decoration: BoxDecoration(
+                    color: _hideCompleted ? t.accentSoft : t.bgSubtle,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    _hideCompleted
+                        ? s.t('显示已完成', 'Show done')
+                        : s.t('隐藏已完成', 'Hide done'),
+                    style: TextStyle(
+                      color: _hideCompleted ? t.accent : t.text2,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
         const SizedBox(height: 8),
@@ -235,8 +403,41 @@ class _ScheduleTabState extends ConsumerState<ScheduleTab> {
               style: TextStyle(color: t.text3, fontSize: 13),
             ),
           )
+        else if (visibleDayTasks.isEmpty)
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: t.bgCard,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: t.hairline),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  s.t(
+                    '当日 $completedDayCount 项任务均已完成并已隐藏',
+                    'All $completedDayCount tasks completed and hidden',
+                  ),
+                  style: TextStyle(color: t.text3, fontSize: 12.5),
+                ),
+                const SizedBox(height: 10),
+                TextButton(
+                  onPressed: () {
+                    HapticTap.tap();
+                    setState(() => _hideCompleted = false);
+                  },
+                  child: Text(
+                    s.t('显示已完成', 'Show done'),
+                    style: TextStyle(color: t.accent, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+          )
         else
-          ...dayTasks.map((task) {
+          ...visibleDayTasks.map((task) {
             final proj = projectById[task.projectId];
             // 对齐 PWA：任务卡以**项目色**为主色（左 3px 色条 + 8% 底色），无项目时回落强调色
             final projColor = proj != null ? projectColorToFlutter(proj.color) : t.accent;
@@ -245,103 +446,114 @@ class _ScheduleTabState extends ConsumerState<ScheduleTab> {
                 : '';
             return Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: () => showAnchorPage<void>(
-                  context: context,
-                  builder: (_) => TaskEditorSheet(initialTask: task),
-                ),
-                child: Container(
-                  // 对齐 PWA 日程卡：padding 10/12/10/14（左侧多 2 给色条），圆角 12，扁平 0.5px 描边
-                  decoration: BoxDecoration(
-                    color: Color.lerp(t.surface, projColor, 0.08),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: t.line, width: 0.5),
+              child: SwipeableTaskRow(
+                key: ValueKey<String>('swipe_schedule_${task.id}'),
+                done: task.done,
+                completeLabel: s.t('完成', 'Done'),
+                reopenLabel: s.t('重开', 'Reopen'),
+                rescheduleLabel: s.t('改期', 'Reschedule'),
+                borderRadius: 12,
+                onToggleDone: () => notifier.toggleTaskDone(task.id),
+                onReschedule: () => _showQuickReschedule(task, state.today, s),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onLongPress: () => _showQuickReschedule(task, state.today, s),
+                  onTap: () => showAnchorPage<void>(
+                    context: context,
+                    builder: (_) => TaskEditorSheet(initialTask: task),
                   ),
-                  clipBehavior: Clip.antiAlias,
-                  child: Stack(
-                    children: [
-                      // 左侧 3px 项目色竖条
-                      Positioned(
-                        left: 0,
-                        top: 0,
-                        bottom: 0,
-                        child: Container(width: 3, color: projColor),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            GestureDetector(
-                              onTap: () => notifier.toggleTaskDone(task.id),
-                              behavior: HitTestBehavior.opaque,
-                              child: Padding(
-                                padding: const EdgeInsets.only(top: 1, right: 10),
-                                child: Container(
-                                  width: 20,
-                                  height: 20,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: task.done ? t.statusGreen : Colors.transparent,
-                                    border: Border.all(
-                                      color: task.done ? t.statusGreen : t.text3,
-                                      width: 1.6,
+                  child: Container(
+                    // 对齐 PWA 日程卡：padding 10/12/10/14（左侧多 2 给色条），圆角 12，扁平 0.5px 描边
+                    decoration: BoxDecoration(
+                      color: Color.lerp(t.surface, projColor, 0.08),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: t.line, width: 0.5),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Stack(
+                      children: [
+                        // 左侧 3px 项目色竖条
+                        Positioned(
+                          left: 0,
+                          top: 0,
+                          bottom: 0,
+                          child: Container(width: 3, color: projColor),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              GestureDetector(
+                                onTap: () => notifier.toggleTaskDone(task.id),
+                                behavior: HitTestBehavior.opaque,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(top: 1, right: 10),
+                                  child: Container(
+                                    width: 20,
+                                    height: 20,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: task.done ? t.statusGreen : Colors.transparent,
+                                      border: Border.all(
+                                        color: task.done ? t.statusGreen : t.text3,
+                                        width: 1.6,
+                                      ),
                                     ),
+                                    child: task.done
+                                        ? Icon(LucideIcons.check, size: 12, color: t.statusGreenInk)
+                                        : null,
                                   ),
-                                  child: task.done
-                                      ? Icon(LucideIcons.check, size: 12, color: t.statusGreenInk)
-                                      : null,
                                 ),
                               ),
-                            ),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    task.title,
-                                    style: TextStyle(
-                                      color: t.text1,
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w500,
-                                      decoration: task.done ? TextDecoration.lineThrough : null,
-                                      decorationColor: t.text1,
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      task.title,
+                                      style: TextStyle(
+                                        color: t.text1,
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w500,
+                                        decoration: task.done ? TextDecoration.lineThrough : null,
+                                        decorationColor: t.text1,
+                                      ),
                                     ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Wrap(
-                                    spacing: 6,
-                                    runSpacing: 4,
-                                    children: [
-                                      if (timeStr.isNotEmpty)
-                                        _ScheduleTag(
-                                          icon: LucideIcons.clock,
-                                          text: timeStr,
-                                          fg: t.accent,
-                                          bg: t.accentSoft,
-                                        )
-                                      else
-                                        _ScheduleTag(
-                                          text: s.t('全天', 'All day'),
-                                          fg: t.text3,
-                                          bg: t.bgSubtle,
-                                        ),
-                                      if (proj != null)
-                                        _ScheduleTag(
-                                          text: proj.name,
-                                          fg: projColor,
-                                          bg: projColor.withValues(alpha: 0.14),
-                                        ),
-                                    ],
-                                  ),
-                                ],
+                                    const SizedBox(height: 4),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 4,
+                                      children: [
+                                        if (timeStr.isNotEmpty)
+                                          _ScheduleTag(
+                                            icon: LucideIcons.clock,
+                                            text: timeStr,
+                                            fg: t.accent,
+                                            bg: t.accentSoft,
+                                          )
+                                        else
+                                          _ScheduleTag(
+                                            text: s.t('全天', 'All day'),
+                                            fg: t.text3,
+                                            bg: t.bgSubtle,
+                                          ),
+                                        if (proj != null)
+                                          _ScheduleTag(
+                                            text: proj.name,
+                                            fg: projColor,
+                                            bg: projColor.withValues(alpha: 0.14),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -407,27 +619,37 @@ class _ScheduleTabState extends ConsumerState<ScheduleTab> {
           ],
         ],
         ),
+        ),
 
-        // 统一 44 直径正圆 FAB（与待办 / 知识库 / 随手记位置尺寸一致）：
-        // 带入当前选中日期新建任务，替代原来日期标题右侧的「排入新任务」按钮（v1.9.4）
+        // 统一 44 直径正圆 FAB（滚动时平滑半透明缩小避让，停滚 320ms 恢复）
         Positioned(
           right: 18,
           bottom: navBarFabBottomOffset(context, state.uiPrefs.navStyle),
-          child: ScaleOnPress(
-            pressedScale: 0.90,
-            child: SizedBox(
-              width: 44,
-              height: 44,
-              child: FloatingActionButton(
-                heroTag: 'fab_schedule',
-                tooltip: s.addToDay,
-                shape: const CircleBorder(),
-                elevation: 3,
-                onPressed: () => showAnchorPage<void>(
-                  context: context,
-                  builder: (_) => TaskEditorSheet(initialDue: _selectedDate),
+          child: AnimatedOpacity(
+            opacity: _fabReceded ? 0.36 : 1.0,
+            duration: disableAnimations ? Duration.zero : const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            child: AnimatedScale(
+              scale: _fabReceded ? 0.84 : 1.0,
+              duration: disableAnimations ? Duration.zero : const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              child: ScaleOnPress(
+                pressedScale: 0.90,
+                child: SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: FloatingActionButton(
+                    heroTag: 'fab_schedule',
+                    tooltip: s.addToDay,
+                    shape: const CircleBorder(),
+                    elevation: 3,
+                    onPressed: () => showAnchorPage<void>(
+                      context: context,
+                      builder: (_) => TaskEditorSheet(initialDue: _selectedDate),
+                    ),
+                    child: const Icon(LucideIcons.plus, size: 21),
+                  ),
                 ),
-                child: const Icon(LucideIcons.plus, size: 21),
               ),
             ),
           ),

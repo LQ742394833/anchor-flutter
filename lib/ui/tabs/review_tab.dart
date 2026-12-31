@@ -1,7 +1,11 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:anchor_mobile/domain/date.dart';
 import 'package:anchor_mobile/domain/review.dart';
 import 'package:anchor_mobile/domain/task_content.dart';
 import 'package:anchor_mobile/domain/types.dart';
+import 'package:anchor_mobile/services/review_poster.dart';
 import 'package:anchor_mobile/theme/anchor_tokens.g.dart';
 import 'package:anchor_mobile/l10n/strings.dart';
 import 'package:anchor_mobile/store/workbench_notifier.dart';
@@ -28,8 +32,76 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
   String _granularity = 'week';
   int _offset = 0;
   bool _expandHeatmap = false;
+  String? _selectedHeatDate;
+  bool _exportingPoster = false;
+  bool _fabDimmed = false;
+  Timer? _scrollTimer;
   String? _customStart;
   String? _customEnd;
+
+  @override
+  void dispose() {
+    _scrollTimer?.cancel();
+    super.dispose();
+  }
+
+  bool _handleScrollNotification(ScrollNotification notification) {
+    if (notification is ScrollUpdateNotification || notification is OverscrollNotification) {
+      if (!_fabDimmed) {
+        setState(() => _fabDimmed = true);
+      }
+      _scrollTimer?.cancel();
+      _scrollTimer = Timer(const Duration(milliseconds: 320), () {
+        if (mounted && _fabDimmed) {
+          setState(() => _fabDimmed = false);
+        }
+      });
+    }
+    return false;
+  }
+
+  Future<void> _exportPoster({
+    required ReviewSnapshot snap,
+    required List<Project> projects,
+    required List<({String date, int count})> daily,
+    required int maxCount,
+    required AnchorTokens tokens,
+    required Brightness brightness,
+    required AnchorStrings s,
+    required WorkbenchNotifier notifier,
+  }) async {
+    if (_exportingPoster) return;
+    setState(() => _exportingPoster = true);
+    try {
+      final heatCells = daily
+          .map(
+            (d) => ReviewPosterHeatCell(
+              ymd: d.date,
+              count: d.count,
+              level: _heatLevel(d.count, maxCount),
+            ),
+          )
+          .toList(growable: false);
+      final res = await exportReviewPoster(
+        review: snap,
+        projects: projects,
+        heatCells: heatCells,
+        tokens: tokens,
+        brightness: brightness,
+        lang: s.lang,
+      );
+      notifier.showToast(
+        s.t('已保存复盘长图：${res.filePath}', 'Saved review poster: ${res.filePath}'),
+      );
+    } catch (e) {
+      notifier.showToast(
+        s.t('生成长图失败：$e', 'Failed to export poster: $e'),
+        isError: true,
+      );
+    } finally {
+      if (mounted) setState(() => _exportingPoster = false);
+    }
+  }
 
   /// 明细卡展开态（对齐 PWA `showAllDone / showAllCreated / showAllDocs`）
   bool _showAllDone = false;
@@ -118,6 +190,7 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
           _customEnd = formatDate(picked);
         }
         _expandHeatmap = false;
+        _selectedHeatDate = null;
       });
     }
   }
@@ -362,6 +435,8 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
                                   children: [
                                     Text(
                                       task.title,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
                                       style: TextStyle(color: t.text1, fontSize: 13, fontWeight: FontWeight.w500),
                                     ),
                                     const SizedBox(height: 4),
@@ -485,26 +560,31 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 5),
                       child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(
                             child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                                  decoration: BoxDecoration(
-                                    color: sc.soft,
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
-                                  child: Text(
-                                    s.statusLabel(st),
-                                    style: TextStyle(color: sc.color, fontSize: 10.5, fontWeight: FontWeight.w600),
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 1),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                    decoration: BoxDecoration(
+                                      color: sc.soft,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      s.statusLabel(st),
+                                      style: TextStyle(color: sc.color, fontSize: 10.5, fontWeight: FontWeight.w600),
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(width: 5),
                                 Expanded(
                                   child: Text(
                                     task.title,
-                                    maxLines: 1,
+                                    maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       color: t.text1,
@@ -516,15 +596,18 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
                                 ),
                                 if (proj != null && pm != null) ...[
                                   const SizedBox(width: 5),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                                    decoration: BoxDecoration(
-                                      color: pm.withValues(alpha: 0.14),
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: Text(
-                                      proj.name,
-                                      style: TextStyle(color: pm, fontSize: 10.5, fontWeight: FontWeight.w500),
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 1),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                      decoration: BoxDecoration(
+                                        color: pm.withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        proj.name,
+                                        style: TextStyle(color: pm, fontSize: 10.5, fontWeight: FontWeight.w500),
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -533,7 +616,10 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
                           ),
                           if (timeStr.isNotEmpty) ...[
                             const SizedBox(width: 8),
-                            Text(timeStr, style: TextStyle(color: t.text3, fontSize: 11)),
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Text(timeStr, style: TextStyle(color: t.text3, fontSize: 11)),
+                            ),
                           ],
                         ],
                       ),
@@ -786,7 +872,9 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
 
     return Stack(
       children: [
-        ListView(
+        NotificationListener<ScrollNotification>(
+          onNotification: _handleScrollNotification,
+          child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
           children: [
             // Unified 5-segment frosted glass pill bar (matches PWA)
@@ -805,12 +893,14 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
                     _customEnd ??= formatDate(todayDt);
                     _offset = 0;
                     _expandHeatmap = false;
+                    _selectedHeatDate = null;
                   });
                 } else {
                   setState(() {
                     _granularity = g;
                     _offset = 0;
                     _expandHeatmap = false;
+                    _selectedHeatDate = null;
                   });
                 }
               },
@@ -862,6 +952,7 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
                     onTap: () => setState(() {
                       _offset--;
                       _expandHeatmap = false;
+                      _selectedHeatDate = null;
                     }),
                   ),
                   Expanded(
@@ -884,6 +975,7 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
                     onTap: () => setState(() {
                       _offset++;
                       _expandHeatmap = false;
+                      _selectedHeatDate = null;
                     }),
                   ),
                 ],
@@ -908,6 +1000,47 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
                     style: TextStyle(color: t.text3, fontSize: 11.5),
                   ),
                 ),
+                // 导出磨砂复盘长图 PNG
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: _exportingPoster
+                      ? null
+                      : () => _exportPoster(
+                            snap: snap,
+                            projects: state.workspace.projects.where((pr) => pr.isActive).toList(),
+                            daily: daily,
+                            maxCount: maxCount,
+                            tokens: t,
+                            brightness: Theme.of(context).brightness,
+                            s: s,
+                            notifier: notifier,
+                          ),
+                  child: Opacity(
+                    opacity: _exportingPoster ? 0.6 : 1.0,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: t.surface,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: t.hairline),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(LucideIcons.share2, size: 13, color: t.text1),
+                          const SizedBox(width: 4),
+                          Text(
+                            _exportingPoster
+                                ? s.t('生成中…', 'Exporting…')
+                                : s.t('长图', 'Poster'),
+                            style: TextStyle(color: t.text1, fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
                 InkWell(
                   borderRadius: BorderRadius.circular(10),
                   onTap: () async {
@@ -987,36 +1120,10 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
                       ratio: p.notesCount / maxMetric,
                     ),
                     _VertDivider(color: t.hairlineSoft),
-                    // 5th column: Vertical completion depth meter
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Container(
-                            width: 10,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              color: t.bgSubtle,
-                              borderRadius: BorderRadius.circular(5),
-                            ),
-                            alignment: Alignment.bottomCenter,
-                            child: FractionallySizedBox(
-                              heightFactor: (p.completionRate / 100.0).clamp(0.08, 1.0),
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  color: t.accent,
-                                  borderRadius: BorderRadius.circular(5),
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            '${p.completionRate}%',
-                            style: TextStyle(color: t.accent, fontSize: 12, fontWeight: FontWeight.w700),
-                          ),
-                        ],
-                      ),
+                    // 5th column: 44x44 mini circular completion rate ring
+                    _CompletionRingCol(
+                      rate: p.completionRate,
+                      label: s.revCompletionRate,
                     ),
                   ],
                 ),
@@ -1059,47 +1166,150 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  GridView.builder(
-                    shrinkWrap: true,
-                    // 嵌套在 ListView 里：清空 padding，否则继承 Scaffold 的 MediaQuery.padding.top
-                    // （AnchorShell 开了 extendBodyBehindAppBar，值等于顶栏高度），卡片顶部出现大片空白
-                    padding: EdgeInsets.zero,
-                    primary: false,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 7,
-                      crossAxisSpacing: 6,
-                      mainAxisSpacing: 6,
-                      childAspectRatio: 1.0,
-                    ),
-                    itemCount: visibleHeatmap.length,
-                    itemBuilder: (_, i) {
-                      final cell = visibleHeatmap[i];
-                      final isToday = cell.date == state.today;
-                      final level = _heatLevel(cell.count, maxCount);
-                      final fill = switch (level) {
-                        0 => t.bgSubtle,
-                        1 => t.accentSoft,
-                        2 => t.accent.withValues(alpha: 0.42),
-                        _ => t.accent,
-                      };
-                      // 今天用 accent 描边区分；其余非零格按档位给细描边（1 档为 accent 线）
-                      final Border? border;
-                      if (isToday) {
-                        border = Border.all(color: t.accent, width: 1.6);
-                      } else if (level == 1) {
-                        border = Border.all(color: t.accent.withValues(alpha: 0.45), width: 0.5);
-                      } else if (level > 1) {
-                        border = Border.all(color: t.accent.withValues(alpha: 0.25), width: 0.5);
-                      } else {
-                        border = null;
-                      }
-                      return Container(
-                        decoration: BoxDecoration(
-                          color: fill,
-                          borderRadius: BorderRadius.circular(4),
-                          border: border,
+                  // 点击热力格后的磨砂浮层气泡
+                  Builder(
+                    builder: (context) {
+                      final selectedCell = _selectedHeatDate == null
+                          ? null
+                          : visibleHeatmap
+                              .where((c) => c.date == _selectedHeatDate)
+                              .firstOrNull;
+                      if (selectedCell == null) return const SizedBox.shrink();
+                      final mdLabel = selectedCell.date.length >= 10
+                          ? selectedCell.date.substring(5).replaceAll('-', '/')
+                          : selectedCell.date;
+                      final wk = weekdayLabel(selectedCell.date, lang: state.uiPrefs.lang);
+                      final tipText = s.t(
+                        '$mdLabel $wk · 完成 ${selectedCell.count} 项',
+                        '$mdLabel $wk · ${selectedCell.count} done',
+                      );
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Center(
+                          child: GestureDetector(
+                            onTap: () => setState(() => _selectedHeatDate = null),
+                            child: LiquidGlassSurface(
+                              borderRadius: BorderRadius.circular(999),
+                              blur: 14,
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 7,
+                                    height: 7,
+                                    decoration: BoxDecoration(
+                                      color: selectedCell.count > 0 ? t.accent : t.text4,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    tipText,
+                                    style: TextStyle(
+                                      color: t.text1,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      fontFeatures: const [FontFeature.tabularFigures()],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
                         ),
+                      );
+                    },
+                  ),
+                  // 展开 28 天热力图时顶部显示周一~周日列头
+                  if (_expandHeatmap) ...[
+                    Row(
+                      children: (s.isEn
+                              ? const ['M', 'T', 'W', 'T', 'F', 'S', 'S']
+                              : const ['一', '二', '三', '四', '五', '六', '日'])
+                          .map(
+                            (wd) => Expanded(
+                              child: Text(
+                                wd,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: t.text4,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          )
+                          .toList(growable: false),
+                    ),
+                    const SizedBox(height: 6),
+                  ],
+                  Builder(
+                    builder: (context) {
+                      final firstDt = _expandHeatmap && visibleHeatmap.isNotEmpty
+                          ? parseLocalDate(visibleHeatmap.first.date)
+                          : null;
+                      final leadingBlanks =
+                          firstDt != null ? (firstDt.weekday - DateTime.monday) : 0;
+                      return GridView.builder(
+                        shrinkWrap: true,
+                        // 嵌套在 ListView 里：清空 padding，否则继承 Scaffold 的 MediaQuery.padding.top
+                        // （AnchorShell 开了 extendBodyBehindAppBar，值等于顶栏高度），卡片顶部出现大片空白
+                        padding: EdgeInsets.zero,
+                        primary: false,
+                        physics: const NeverScrollableScrollPhysics(),
+                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 7,
+                          crossAxisSpacing: 6,
+                          mainAxisSpacing: 6,
+                          childAspectRatio: 1.0,
+                        ),
+                        itemCount: leadingBlanks + visibleHeatmap.length,
+                        itemBuilder: (_, i) {
+                          if (i < leadingBlanks) {
+                            return const SizedBox.shrink();
+                          }
+                          final cell = visibleHeatmap[i - leadingBlanks];
+                          final isToday = cell.date == state.today;
+                          final isSelected = cell.date == _selectedHeatDate;
+                          final level = _heatLevel(cell.count, maxCount);
+                          final fill = switch (level) {
+                            0 => t.bgSubtle,
+                            1 => t.accentSoft,
+                            2 => t.accent.withValues(alpha: 0.42),
+                            _ => t.accent,
+                          };
+                          // 今天用 accent 描边区分；其余非零格按档位给细描边（1 档为 accent 线）
+                          final Border? border;
+                          if (isSelected) {
+                            border = Border.all(color: t.accent, width: 2.0);
+                          } else if (isToday) {
+                            border = Border.all(color: t.accent, width: 1.6);
+                          } else if (level == 1) {
+                            border = Border.all(color: t.accent.withValues(alpha: 0.45), width: 0.5);
+                          } else if (level > 1) {
+                            border = Border.all(color: t.accent.withValues(alpha: 0.25), width: 0.5);
+                          } else {
+                            border = null;
+                          }
+                          return GestureDetector(
+                            onTap: () => setState(() {
+                              _selectedHeatDate =
+                                  _selectedHeatDate == cell.date ? null : cell.date;
+                            }),
+                            child: AnimatedScale(
+                              scale: isSelected ? 0.90 : 1.0,
+                              duration: const Duration(milliseconds: 140),
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: fill,
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: border,
+                                ),
+                              ),
+                            ),
+                          );
+                        },
                       );
                     },
                   ),
@@ -1108,7 +1318,10 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
                     Center(
                       child: InkWell(
                         borderRadius: BorderRadius.circular(8),
-                        onTap: () => setState(() => _expandHeatmap = !_expandHeatmap),
+                        onTap: () => setState(() {
+                          _expandHeatmap = !_expandHeatmap;
+                          _selectedHeatDate = null;
+                        }),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                           child: Text(
@@ -1228,28 +1441,38 @@ class _ReviewTabState extends ConsumerState<ReviewTab> {
               _buildNotesCard(context, p, s),
             ],
           ],
+          ),
         ),
 
-        // 统一 44 直径正圆 FAB（与待办 / 知识库 / 随手记一致，带按压缩放反馈）
+        // 统一 44 直径正圆 FAB（列表滚动时平滑缩小半透明避让，停滚 320ms 恢复）
         Positioned(
           right: 18,
           bottom: navBarFabBottomOffset(context, state.uiPrefs.navStyle),
-          child: ScaleOnPress(
-            pressedScale: 0.90,
-            child: SizedBox(
-              width: 44,
-              height: 44,
-              child: FloatingActionButton(
-                heroTag: 'fab_review',
-                tooltip: s.revCopyMd,
-                shape: const CircleBorder(),
-                elevation: 3,
-                onPressed: () async {
-                  final md = _generateMarkdown(snap, riskTasks, s);
-                  await Clipboard.setData(ClipboardData(text: md));
-                  notifier.showToast(s.t('已复制复盘 Markdown 报告', 'Copied Markdown review report'));
-                },
-                child: const Icon(LucideIcons.copy, size: 20),
+          child: AnimatedOpacity(
+            opacity: _fabDimmed ? 0.36 : 1.0,
+            duration: const Duration(milliseconds: 180),
+            child: AnimatedScale(
+              scale: _fabDimmed ? 0.84 : 1.0,
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+              child: ScaleOnPress(
+                pressedScale: 0.90,
+                child: SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: FloatingActionButton(
+                    heroTag: 'fab_review',
+                    tooltip: s.revCopyMd,
+                    shape: const CircleBorder(),
+                    elevation: 3,
+                    onPressed: () async {
+                      final md = _generateMarkdown(snap, riskTasks, s);
+                      await Clipboard.setData(ClipboardData(text: md));
+                      notifier.showToast(s.t('已复制复盘 Markdown 报告', 'Copied Markdown review report'));
+                    },
+                    child: const Icon(LucideIcons.copy, size: 20),
+                  ),
+                ),
               ),
             ),
           ),
@@ -1338,6 +1561,115 @@ class _VertDivider extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(width: 0.6, margin: const EdgeInsets.symmetric(vertical: 4), color: color);
   }
+}
+
+/// 第 5 栏：44×44 迷你圆环完成率进度 + 居中百分比 + 「完成率」标签
+class _CompletionRingCol extends StatelessWidget {
+  const _CompletionRingCol({required this.rate, required this.label});
+
+  final int rate;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final clamped = rate.clamp(0, 100);
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            SizedBox(
+              width: 44,
+              height: 44,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  CustomPaint(
+                    size: const Size.square(44),
+                    painter: _CompletionRingPainter(
+                      progress: clamped / 100.0,
+                      trackColor: t.bgSubtle,
+                      progressColor: t.accent,
+                    ),
+                  ),
+                  Text(
+                    '$clamped%',
+                    style: TextStyle(
+                      color: clamped > 0 ? t.accent : t.text3,
+                      fontSize: clamped >= 100 ? 10.5 : 11.5,
+                      fontWeight: FontWeight.w700,
+                      height: 1.0,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: t.text3, fontSize: 10.5, fontWeight: FontWeight.w500),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CompletionRingPainter extends CustomPainter {
+  const _CompletionRingPainter({
+    required this.progress,
+    required this.trackColor,
+    required this.progressColor,
+  });
+
+  final double progress;
+  final Color trackColor;
+  final Color progressColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const strokeW = 3.8;
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = (math.min(size.width, size.height) - strokeW) / 2;
+
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..color = trackColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = strokeW
+        ..isAntiAlias = true,
+    );
+
+    if (progress > 0) {
+      final sweep = math.pi * 2 * progress.clamp(0.0, 1.0);
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: radius),
+        -math.pi / 2,
+        sweep,
+        false,
+        Paint()
+          ..color = progressColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = strokeW
+          ..strokeCap = StrokeCap.round
+          ..isAntiAlias = true,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _CompletionRingPainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.trackColor != trackColor ||
+      oldDelegate.progressColor != progressColor;
 }
 
 /// 自定义复盘日期区间双卡片（对齐 PWA 双日期选择器样式，点击弹出单日历选择）

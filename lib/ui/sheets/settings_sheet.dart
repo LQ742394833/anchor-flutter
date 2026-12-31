@@ -812,16 +812,127 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                s.t('预览效果', 'Preview'),
-                style: TextStyle(color: t.text3, fontSize: 12, fontWeight: FontWeight.w600),
+                s.t('实时预览', 'Live Preview'),
+                style: TextStyle(color: t.text1, fontSize: 13.5, fontWeight: FontWeight.w600),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 3),
               Text(
-                s.t(
-                  '锚点是一款面向个人工作与知识管理的双端协同工具，所有数据以纯文本 JSON 与 Markdown 存放在你的私人 Git 仓库中。',
-                  'Anchor keeps your tasks, notes, and Markdown knowledge base in your own private Git repository.',
+                s.t('切换档位即可直观感受待办卡片与正文排版变化', 'Switch sizes to preview task cards and body text'),
+                style: TextStyle(color: t.text3, fontSize: 11.5),
+              ),
+              const SizedBox(height: 12),
+              // 真实待办小卡预览
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                decoration: BoxDecoration(
+                  color: t.bgSubtle,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: t.hairline, width: 0.7),
                 ),
-                style: TextStyle(color: t.text1, fontSize: 14.5, height: 1.65),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                          decoration: BoxDecoration(
+                            color: t.statusRedSoft,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            'P1',
+                            style: TextStyle(
+                              color: t.statusRed,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            s.t('整理 Q4 产品路线与移动端体验清单', 'Review Q4 roadmap & mobile polish checklist'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: t.text1,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          s.t('今天 18:00', 'Today 18:00'),
+                          style: TextStyle(
+                            color: t.text3,
+                            fontSize: 11,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      s.t(
+                        '梳理核心页面信息密度与触控反馈，确认下周发布前的高优修复项，并同步给研发与设计团队评审。',
+                        'Audit core screen density and touch feedback, confirm high-priority fixes before next week\'s release, and share with engineering and design.',
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: t.text2, fontSize: 12.5, height: 1.55),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: t.accentSoft,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            s.t('产品迭代', 'Product'),
+                            style: TextStyle(
+                              color: t.accent,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                        Text(
+                          s.t('进行中 · 2/4 子项', 'Doing · 2/4 subtasks'),
+                          style: TextStyle(
+                            color: t.text3,
+                            fontSize: 10.5,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              // 正文段落预览
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: t.bgSubtle,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: t.hairline, width: 0.7),
+                ),
+                child: Text(
+                  s.t(
+                    '好工具应当安静而顺手。把零散的想法及时锚定下来，留出专注思考的空间，剩下的交给节奏与复盘。',
+                    'A good tool stays quiet and effortless. Anchor scattered thoughts as they arrive, preserve focus, and let rhythm and review do the rest.',
+                  ),
+                  style: TextStyle(color: t.text2, fontSize: 13, height: 1.68),
+                ),
               ),
             ],
           ),

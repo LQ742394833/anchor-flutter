@@ -129,7 +129,7 @@ class AnchorStrings {
   String get noDayTasks => t('当日暂无排期任务', 'No tasks scheduled for this day');
 
   // Knowledge
-  String get kbSearchHint => t('筛选文档或目录…', 'Filter docs or folders…');
+  String get kbSearchHint => t('搜索文档标题或正文…', 'Search doc title or content…');
   String get kbPinned => t('收藏置顶', 'Pinned');
   String get kbEmpty => t('暂无文档，请先配置并同步远端仓库', 'No docs yet. Configure and sync your Git repo.');
   String get kbNewDoc => t('新建文档', 'New Doc');
@@ -170,12 +170,18 @@ class AnchorStrings {
   String get navStyleWave => t('水波底栏', 'Water Ripple');
   String get navStyleCapsule => t('液态胶囊', 'Liquid Capsule');
   String get navStyleAssistive => t('悬浮球', 'Floating Orb');
-  String get navStyleWaveDesc =>
-      t('纯平海平线凹湾 + 9px 水波排斥微交互', 'Flat horizon cove with 9px ripple repulsion');
-  String get navStyleCapsuleDesc =>
-      t('悬浮磨砂玻璃胶囊 + 弹性液态透镜', 'Floating frosted capsule with elastic liquid lens');
-  String get navStyleAssistiveDesc =>
-      t('零底栏全屏沉浸 · 贴边圆柱 · 五宫圆形菜单', 'Full-screen edge-tucking orb with radial menu');
+  String get navStyleWaveDesc => t(
+        '底部常驻导航栏，选中项轻盈浮起并带柔和光晕，单手切换顺手自然',
+        'Docked bottom bar with a gently lifted active orb and soft glow',
+      );
+  String get navStyleCapsuleDesc => t(
+        '底部悬浮磨砂胶囊，切换页签时滑块顺滑跟随，轻盈通透',
+        'Floating frosted capsule with a smooth gliding indicator',
+      );
+  String get navStyleAssistiveDesc => t(
+        '收起底栏换取更大阅读视野，拖至边缘自动贴边收纳，轻点展开快捷菜单',
+        'Hides the bottom bar for more screen space; tucks to the edge and opens a quick menu on tap',
+      );
   String navStyleLabel(String style) => switch (style) {
         'capsule' => navStyleCapsule,
         'assistive' => navStyleAssistive,

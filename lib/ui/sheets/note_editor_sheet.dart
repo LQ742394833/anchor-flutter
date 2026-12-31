@@ -28,9 +28,14 @@ class NoteEditorSheet extends ConsumerStatefulWidget {
 }
 
 class _NoteEditorSheetState extends ConsumerState<NoteEditorSheet> {
+  static const int _maxTags = 6;
+  static const List<String> _fallbackQuickTags = <String>['灵感', '工作', '复盘'];
+
   late TextEditingController _textCtrl;
   late TextEditingController _tagsCtrl;
+  late FocusNode _textFocusNode;
   bool _preview = false;
+  bool _hasBodyText = false;
 
   /// 是否处于编辑态：已有随手记默认只读预览，新建默认编辑
   bool _editing = false;
@@ -40,14 +45,32 @@ class _NoteEditorSheetState extends ConsumerState<NoteEditorSheet> {
     super.initState();
     _textCtrl = TextEditingController(text: widget.initialNote?.text ?? '');
     _tagsCtrl = TextEditingController(text: widget.initialNote?.tags.join(' ') ?? '');
+    _textFocusNode = FocusNode();
+    _hasBodyText = _textCtrl.text.trim().isNotEmpty;
+    _textCtrl.addListener(_onEditorInputChanged);
+    _tagsCtrl.addListener(_onTagsChanged);
     _editing = widget.initialNote == null;
   }
 
   @override
   void dispose() {
+    _textCtrl.removeListener(_onEditorInputChanged);
+    _tagsCtrl.removeListener(_onTagsChanged);
     _textCtrl.dispose();
     _tagsCtrl.dispose();
+    _textFocusNode.dispose();
     super.dispose();
+  }
+
+  void _onEditorInputChanged() {
+    final nextHasText = _textCtrl.text.trim().isNotEmpty;
+    if (nextHasText != _hasBodyText) {
+      setState(() => _hasBodyText = nextHasText);
+    }
+  }
+
+  void _onTagsChanged() {
+    if (mounted) setState(() {});
   }
 
   List<String> _parseTags() => _tagsCtrl.text
@@ -55,8 +78,74 @@ class _NoteEditorSheetState extends ConsumerState<NoteEditorSheet> {
       .map((e) => e.trim())
       .where((e) => e.isNotEmpty)
       .toSet()
-      .take(6)
+      .take(_maxTags)
       .toList();
+
+  /// 汇总已有活跃随手记常用标签（按频次降序），不足时补齐 #灵感 / #工作 / #复盘。
+  List<String> _computeQuickTags(List<Note> allNotes) {
+    final freq = <String, int>{};
+    for (final note in allNotes) {
+      if (!note.isActive) continue;
+      for (final raw in note.tags) {
+        final clean = raw.trim();
+        if (clean.isEmpty) continue;
+        freq[clean] = (freq[clean] ?? 0) + 1;
+      }
+    }
+    final sorted = freq.entries.toList()
+      ..sort((a, b) {
+        final cmp = b.value.compareTo(a.value);
+        return cmp != 0 ? cmp : a.key.compareTo(b.key);
+      });
+    final result = <String>[];
+    for (final e in sorted) {
+      if (!result.contains(e.key)) result.add(e.key);
+      if (result.length >= 8) break;
+    }
+    for (final fb in _fallbackQuickTags) {
+      if (result.length >= 8) break;
+      if (!result.contains(fb)) result.add(fb);
+    }
+    return result;
+  }
+
+  /// 轻点快捷 `#标签`：在光标处插入 `#标签 ` 到正文，并同步补入标签栏（去重且不超 6 个）。
+  void _insertQuickTag(String tag) {
+    HapticTap.tap();
+    final token = '#$tag';
+    final current = _textCtrl.text;
+    final sel = _textCtrl.selection;
+    final start = (sel.isValid && sel.start >= 0 && sel.start <= current.length)
+        ? sel.start
+        : current.length;
+    final end = (sel.isValid && sel.end >= start && sel.end <= current.length)
+        ? sel.end
+        : start;
+
+    final before = current.substring(0, start);
+    final after = current.substring(end);
+    final needLeadSpace = before.isNotEmpty && !RegExp(r'[\s\n]$').hasMatch(before);
+    final needTailSpace = after.isEmpty || !RegExp(r'^[\s\n]').hasMatch(after);
+    final insertStr = '${needLeadSpace ? ' ' : ''}$token${needTailSpace ? ' ' : ''}';
+    final nextText = '$before$insertStr$after';
+    final nextCursor = before.length + insertStr.length;
+
+    _textCtrl.value = TextEditingValue(
+      text: nextText,
+      selection: TextSelection.collapsed(offset: nextCursor),
+    );
+
+    final curTags = _parseTags();
+    if (!curTags.contains(tag) && curTags.length < _maxTags) {
+      _tagsCtrl.text = [...curTags, tag].join(' ');
+    }
+
+    setState(() {
+      _hasBodyText = nextText.trim().isNotEmpty;
+      if (_preview) _preview = false;
+    });
+    _textFocusNode.requestFocus();
+  }
 
   Future<void> _save() async {
     final text = _textCtrl.text.trim();
@@ -138,14 +227,21 @@ class _NoteEditorSheetState extends ConsumerState<NoteEditorSheet> {
                     },
                   )
                 else
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: t.accent,
-                      foregroundColor: t.accentInk,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  AnimatedOpacity(
+                    opacity: _hasBodyText ? 1.0 : 0.42,
+                    duration: const Duration(milliseconds: 160),
+                    child: FilledButton(
+                      key: const ValueKey<String>('note_editor_save_btn'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: t.accent,
+                        foregroundColor: t.accentInk,
+                        disabledBackgroundColor: t.accent,
+                        disabledForegroundColor: t.accentInk,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      onPressed: _hasBodyText ? _save : null,
+                      child: Text(s.save),
                     ),
-                    onPressed: _save,
-                    child: Text(s.save),
                   ),
               ],
             ),
@@ -160,6 +256,56 @@ class _NoteEditorSheetState extends ConsumerState<NoteEditorSheet> {
           if (!_editing)
             _NotePreview(note: widget.initialNote!, strings: s)
           else ...[
+          // 快捷 #标签横向滚动点选条（汇总活跃随手记常用标签，不足补齐 #灵感 / #工作 / #复盘）
+          Builder(
+            builder: (context) {
+              final quickTags = _computeQuickTags(state.workspace.notes);
+              final activeTags = _parseTags();
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: SizedBox(
+                  height: 32,
+                  child: ListView.separated(
+                    key: const ValueKey<String>('note_quick_tags_bar'),
+                    scrollDirection: Axis.horizontal,
+                    itemCount: quickTags.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 6),
+                    itemBuilder: (_, i) {
+                      final tag = quickTags[i];
+                      final active = activeTags.contains(tag) ||
+                          _textCtrl.text.contains('#$tag');
+                      return PressableScale(
+                        pressedScale: 0.94,
+                        haptics: false,
+                        onTap: () => _insertQuickTag(tag),
+                        child: Container(
+                          key: ValueKey<String>('note_quick_tag_$tag'),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          decoration: BoxDecoration(
+                            color: active ? t.accentSoft : t.bgSubtle,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: active ? t.accent.withValues(alpha: 0.55) : t.hairline,
+                              width: 0.8,
+                            ),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            '#$tag',
+                            style: TextStyle(
+                              color: active ? t.accent : t.text2,
+                              fontSize: 12,
+                              fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              );
+            },
+          ),
           if (_preview)
             Container(
               constraints: const BoxConstraints(minHeight: 160),
@@ -176,6 +322,7 @@ class _NoteEditorSheetState extends ConsumerState<NoteEditorSheet> {
           else
             TextField(
               controller: _textCtrl,
+              focusNode: _textFocusNode,
               autofocus: widget.initialNote == null,
               minLines: 6,
               maxLines: 12,

@@ -62,6 +62,8 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
   bool _hideOrphans = false;
   bool _loadingInitial = true;
   bool _scanning = false;
+  bool _scanCancelled = false;
+  double _scanPulseSec = 0;
   int _scanDone = 0;
   int _scanTotal = 0;
 
@@ -70,11 +72,6 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
 
   /// 顶栏容器 key：用于测量实际高度，作为「回到中心」计算可见区域时的顶部遮挡
   final GlobalKey _topBarKey = GlobalKey();
-
-  /// 当前是否处于横屏模式：用户主动切了横屏，或视口本身已横向（系统自动旋转）。
-  /// 横屏时隐藏顶栏的返回按钮，竖屏才显示。
-  bool get _isLandscapeMode =>
-      _landscapeEnabled || (_viewportSize.width > 0 && _viewportSize.width > _viewportSize.height);
 
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
@@ -150,6 +147,11 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
       needsRepaint = true;
     }
 
+    if (_scanning) {
+      _scanPulseSec += dt;
+      needsRepaint = true;
+    }
+
     // Smooth camera fly-to interpolation
     if (_targetCamX != null && _targetCamY != null && _targetCamScale != null) {
       final k = 1.0 - math.exp(-dt * 9.5);
@@ -193,15 +195,25 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
   }
 
   Future<void> _scanFullLibrary(AnchorStrings s) async {
-    if (_scanning) return;
+    if (_scanning) {
+      _scanCancelled = true;
+      return;
+    }
     final notifier = ref.read(workbenchProvider.notifier);
     setState(() {
       _scanning = true;
+      _scanCancelled = false;
+      _scanPulseSec = 0;
       _scanDone = 0;
       _scanTotal = 0;
     });
+    var wasRateLimited = false;
+    var wasCancelled = false;
+    var summaryFetched = 0;
+    var summaryRemaining = 0;
     try {
       final allContents = await notifier.indexAllDocsForGraph(
+        isCancelled: () => _scanCancelled || !mounted,
         onProgress: (done, total) {
           if (!mounted) return;
           setState(() {
@@ -209,18 +221,52 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
             _scanTotal = total;
           });
         },
+        onSummary: ({
+          required int fetchedCount,
+          required int failedCount,
+          required int remainingCount,
+          required bool rateLimited,
+          required bool cancelled,
+        }) {
+          wasRateLimited = rateLimited;
+          wasCancelled = cancelled;
+          summaryFetched = fetchedCount;
+          summaryRemaining = remainingCount;
+        },
       );
       if (!mounted) return;
       _docContents = allContents;
       _rebuildGraph(fitCamera: false);
-      notifier.showToast(
-        s.t(
-          '全库扫描完成 · ${_graph.nodes.length} 颗星球 · ${_graph.edges.length} 条航线',
-          'Library scanned · ${_graph.nodes.length} planets · ${_graph.edges.length} routes',
-        ),
-      );
+      if (wasRateLimited) {
+        notifier.showToast(
+          s.t(
+            '远端接口触发限流已暂停，请 1 分钟后继续扫描',
+            'Remote rate limit reached; paused. Please resume scanning in 1 minute.',
+          ),
+          isError: true,
+        );
+      } else if (wasCancelled) {
+        notifier.showToast(
+          s.t(
+            '已暂停扫描（本次补全 $summaryFetched 篇，剩余 $summaryRemaining 篇）',
+            'Scan paused ($summaryFetched fetched, $summaryRemaining remaining)',
+          ),
+        );
+      } else {
+        notifier.showToast(
+          s.t(
+            '全库扫描完成 · ${_graph.nodes.length} 颗星球 · ${_graph.edges.length} 条航线',
+            'Library scanned · ${_graph.nodes.length} planets · ${_graph.edges.length} routes',
+          ),
+        );
+      }
     } finally {
-      if (mounted) setState(() => _scanning = false);
+      if (mounted) {
+        setState(() {
+          _scanning = false;
+          _scanCancelled = false;
+        });
+      }
     }
   }
 
@@ -548,9 +594,23 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
             ),
           ),
 
-          // 3. Top full-width glass header bar（v1.9.5 对齐 PWA 知识星球顶栏）
-          // 第一行：返回（横屏隐藏）+ 星球徽章 + 标题与副标题（N 星球 · M 航线 · K 篇待扫描）+ 关闭
-          // 第二行：常驻圆角搜索框「搜索飞跃定位…」+ 5 个功能按钮（横竖屏 / 星轨律动 / 隐藏孤星 / 回到中心 / 扫描全图）
+          // 2.5. 扫描进行时星图中央扩散的雷达扫描脉冲光环动效（尊重 disableAnimations）
+          if (_scanning)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _RadarScanPulsePainter(
+                      elapsedSec: _scanPulseSec,
+                      accent: t.accent,
+                      disableAnimations: MediaQuery.disableAnimationsOf(context),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+          // 3. Top full-width glass header bar（单一关闭入口，避免返回与关闭重复）
           Positioned(
             top: 0,
             left: 0,
@@ -578,19 +638,6 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
                 children: [
                   Row(
                     children: [
-                      // 横屏模式隐藏返回按钮，竖屏才显示（与 PWA 一致）
-                      if (!_isLandscapeMode) ...[
-                        AnchorSquareIconButton(
-                          icon: LucideIcons.chevronLeft,
-                          tooltip: s.t('返回知识库', 'Back to Library'),
-                          size: 34,
-                          radius: 10,
-                          iconSize: 18,
-                          iconColor: t.text1,
-                          onTap: () => Navigator.of(context).pop(),
-                        ),
-                        const SizedBox(width: 8),
-                      ],
                       // 星球轨道徽章：30×30 圆角 9，accentSoft 底 + accent 图标（对齐 PWA）
                       Container(
                         width: 30,
@@ -847,6 +894,66 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
             ),
           ),
 
+          // 3.5. 未扫描文档底部居中磨砂引导胶囊
+          if (_layoutNodes.isNotEmpty &&
+              (_uncachedMdCount > 0 || _scanning) &&
+              selectedNode == null)
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 68,
+              child: SafeArea(
+                top: false,
+                child: Center(
+                  child: GestureDetector(
+                    onTap: () => _scanFullLibrary(s),
+                    child: LiquidGlassSurface(
+                      borderRadius: BorderRadius.circular(999),
+                      blur: 18,
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_scanning)
+                            SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: t.accent,
+                              ),
+                            )
+                          else
+                            Icon(LucideIcons.radar, size: 14, color: t.accent),
+                          const SizedBox(width: 7),
+                          Flexible(
+                            child: Text(
+                              _scanning
+                                  ? s.t(
+                                      '正在扫描构建星图 $_scanDone/$_scanTotal · 点击停止',
+                                      'Scanning graph $_scanDone/$_scanTotal · Tap to stop',
+                                    )
+                                  : s.t(
+                                      '发现 $_uncachedMdCount 篇未关联文档 · 点击扫描构建星图',
+                                      '$_uncachedMdCount unlinked docs · Tap to scan graph',
+                                    ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: t.text1,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
           // 4. Bottom-right zoom control pill
           AnimatedPositioned(
             duration: const Duration(milliseconds: 220),
@@ -1011,6 +1118,78 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
       ),
     );
   }
+}
+
+class _RadarScanPulsePainter extends CustomPainter {
+  const _RadarScanPulsePainter({
+    required this.elapsedSec,
+    required this.accent,
+    required this.disableAnimations,
+  });
+
+  final double elapsedSec;
+  final Color accent;
+  final bool disableAnimations;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final maxR = math.min(size.width, size.height) * 0.42;
+
+    if (disableAnimations) {
+      // 降低动效模式：渲染静态柔和同心光环
+      for (final f in const [0.35, 0.65, 0.95]) {
+        canvas.drawCircle(
+          center,
+          maxR * f,
+          Paint()
+            ..color = accent.withValues(alpha: 0.18 * (1.1 - f))
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.6
+            ..isAntiAlias = true,
+        );
+      }
+      return;
+    }
+
+    // 3 道错峰向外扩散的雷达脉冲光环（周期 2.1s，0.7s 错峰）
+    const period = 2.1;
+    for (var i = 0; i < 3; i++) {
+      final phase = ((elapsedSec + i * 0.7) % period) / period;
+      final radius = 24.0 + (maxR - 24.0) * phase;
+      final alpha = (1.0 - phase) * (1.0 - phase) * 0.48;
+      canvas.drawCircle(
+        center,
+        radius,
+        Paint()
+          ..color = accent.withValues(alpha: alpha)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0 - phase * 0.8
+          ..isAntiAlias = true,
+      );
+    }
+
+    // 中央轻柔雷达扫掠扇形
+    final sweepAngle = (elapsedSec * 1.6) % (math.pi * 2);
+    final sweepRect = Rect.fromCircle(center: center, radius: maxR * 0.68);
+    final sweepPaint = Paint()
+      ..shader = SweepGradient(
+        startAngle: 0,
+        endAngle: math.pi * 0.45,
+        colors: [
+          accent.withValues(alpha: 0.0),
+          accent.withValues(alpha: 0.16),
+        ],
+        transform: GradientRotation(sweepAngle),
+      ).createShader(sweepRect);
+    canvas.drawArc(sweepRect, sweepAngle, math.pi * 0.45, true, sweepPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _RadarScanPulsePainter oldDelegate) =>
+      oldDelegate.elapsedSec != elapsedSec ||
+      oldDelegate.accent != accent ||
+      oldDelegate.disableAnimations != disableAnimations;
 }
 
 class _ControlIconBtn extends StatelessWidget {

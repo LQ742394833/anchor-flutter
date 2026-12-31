@@ -865,10 +865,19 @@ class WorkbenchNotifier extends Notifier<WorkbenchState> {
   }
 
   /// Scans all Markdown documents in `docsTree`, fetching uncached files from the
-  /// configured Git remote with 4-way concurrency into local cache, and returns
-  /// the complete map of normalized path -> Markdown content.
+  /// configured Git remote with 2-way concurrency + 120ms gentle throttle, 1800ms
+  /// backoff retry on 403/429 rate-limit responses, and auto circuit-breaker after
+  /// 5 consecutive failures.
   Future<Map<String, String>> indexAllDocsForGraph({
     void Function(int done, int total)? onProgress,
+    bool Function()? isCancelled,
+    void Function({
+      required int fetchedCount,
+      required int failedCount,
+      required int remainingCount,
+      required bool rateLimited,
+      required bool cancelled,
+    })? onSummary,
   }) async {
     final mdPaths = <String>[];
     for (final entry in state.docsTree) {
@@ -896,6 +905,13 @@ class WorkbenchNotifier extends Notifier<WorkbenchState> {
     onProgress?.call(done, total);
 
     if (uncached.isEmpty || !state.syncConfig.isConfigured) {
+      onSummary?.call(
+        fetchedCount: 0,
+        failedCount: 0,
+        remainingCount: uncached.length,
+        rateLimited: false,
+        cancelled: false,
+      );
       return contents;
     }
 
@@ -903,15 +919,28 @@ class WorkbenchNotifier extends Notifier<WorkbenchState> {
     final branch = state.syncConfig.branch.trim().isEmpty
         ? 'main'
         : state.syncConfig.branch.trim();
-    const maxConcurrency = 4;
+    const maxConcurrency = 2;
+    const maxConsecutiveFail = 5;
+    final rateLimitRe = RegExp(
+      r'429|403|rate|limit|too many|频繁|限流|超限',
+      caseSensitive: false,
+    );
+
+    bool isRateLimitError(Object err) => rateLimitRe.hasMatch(err.toString());
+
     var cursor = 0;
+    var fetchedCount = 0;
+    var failedCount = 0;
+    var consecutiveFailed = 0;
+    var rateLimited = false;
 
     Future<void> worker() async {
-      while (true) {
+      while (!rateLimited && !(isCancelled?.call() ?? false)) {
         final idx = cursor++;
         if (idx >= uncached.length) break;
         final norm = uncached[idx];
-        try {
+
+        Future<bool> fetchOnce() async {
           final remote = await client.getFileContent('docs/$norm', branch);
           final doc = CachedDoc(
             relPath: norm,
@@ -923,17 +952,57 @@ class WorkbenchNotifier extends Notifier<WorkbenchState> {
           );
           await _storage.saveCachedDoc(doc);
           contents[norm] = doc.content;
-        } catch (_) {
-          // Skip individual network/missing file errors without aborting the scan.
-        } finally {
-          done++;
-          onProgress?.call(done, total);
+          return true;
+        }
+
+        var succeeded = false;
+        try {
+          succeeded = await fetchOnce();
+        } catch (err) {
+          // 命中 403/429/限流时退避 1800ms 重试一次
+          if (!rateLimited && !(isCancelled?.call() ?? false) && isRateLimitError(err)) {
+            await Future<void>.delayed(const Duration(milliseconds: 1800));
+            if (!rateLimited && !(isCancelled?.call() ?? false)) {
+              try {
+                succeeded = await fetchOnce();
+              } catch (_) {
+                succeeded = false;
+              }
+            }
+          }
+        }
+
+        if (succeeded) {
+          fetchedCount++;
+          consecutiveFailed = 0;
+        } else {
+          failedCount++;
+          consecutiveFailed++;
+          if (consecutiveFailed >= maxConsecutiveFail) {
+            rateLimited = true;
+          }
+        }
+        done++;
+        onProgress?.call(done, total);
+
+        // 120ms 温和节流，降低触发 Gitee 瞬时频率限制的概率
+        if (!rateLimited && !(isCancelled?.call() ?? false) && cursor < uncached.length) {
+          await Future<void>.delayed(const Duration(milliseconds: 120));
         }
       }
     }
 
     final workerCount = uncached.length < maxConcurrency ? uncached.length : maxConcurrency;
     await Future.wait(List<Future<void>>.generate(workerCount, (_) => worker()));
+
+    final remainingCount = (uncached.length - fetchedCount).clamp(0, uncached.length);
+    onSummary?.call(
+      fetchedCount: fetchedCount,
+      failedCount: failedCount,
+      remainingCount: remainingCount,
+      rateLimited: rateLimited,
+      cancelled: isCancelled?.call() ?? false,
+    );
     return contents;
   }
 
