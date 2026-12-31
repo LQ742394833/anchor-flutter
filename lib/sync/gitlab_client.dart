@@ -274,4 +274,44 @@ class GitLabClient implements RemoteClient {
     }
     return out;
   }
+
+  @override
+  Future<Uint8List> downloadArchiveZip(String ref) async {
+    try {
+      final resp = await _dio.get<List<int>>(
+        'projects/$_projectId/repository/archive.zip',
+        queryParameters: <String, dynamic>{'sha': ref},
+        options: Options(
+          responseType: ResponseType.bytes,
+          followRedirects: true,
+          maxRedirects: 5,
+          receiveTimeout: const Duration(seconds: 60),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Accept': 'application/zip, */*',
+          },
+        ),
+      );
+      final raw = resp.data;
+      if (raw == null || raw.isEmpty) return Uint8List(0);
+      return raw is Uint8List ? raw : Uint8List.fromList(raw);
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (status != null) {
+        throw mapRemoteHttpError(
+          SyncProvider.gitlab,
+          status,
+          e.response?.data,
+          e.message ?? 'HTTP $status',
+        );
+      }
+      throw SyncError(
+        code: 'network',
+        message: AppLang.strings.t(
+          '归档下载失败：${e.message ?? e.type.name}',
+          'Archive download failed: ${e.message ?? e.type.name}',
+        ),
+      );
+    }
+  }
 }

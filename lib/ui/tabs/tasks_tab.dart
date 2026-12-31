@@ -85,7 +85,7 @@ class _TasksTabState extends ConsumerState<TasksTab> {
         _TaskFilter.week =>
           !t.done && t.due.isNotEmpty && t.due.compareTo(wStart) >= 0 && t.due.compareTo(wEnd) <= 0,
         _TaskFilter.month => !t.done && t.due.startsWith(monthPrefix),
-        _TaskFilter.all => !t.done,
+        _TaskFilter.all => true,
         _TaskFilter.done => t.done,
       };
     }).toList();
@@ -305,6 +305,7 @@ class _TasksTabState extends ConsumerState<TasksTab> {
                   activeTasks: activeTasks,
                   projectById: projectById,
                   today: state.today,
+                  navStyle: state.uiPrefs.navStyle,
                   s: s,
                   notifier: notifier,
                   onReschedule: (task) => _showQuickReschedule(task, state.today, s),
@@ -315,6 +316,7 @@ class _TasksTabState extends ConsumerState<TasksTab> {
                 child: _ProjectBoardPager(
                   activeTasks: activeTasks,
                   activeProjects: activeProjects,
+                  navStyle: state.uiPrefs.navStyle,
                   s: s,
                   notifier: notifier,
                   onReschedule: (task) => _showQuickReschedule(task, state.today, s),
@@ -1082,15 +1084,13 @@ class _MetaBadge extends StatelessWidget {
 class _BoardPager extends StatefulWidget {
   const _BoardPager({
     required this.itemCount,
+    required this.navStyle,
     required this.pageBuilder,
-    this.labels,
   });
 
   final int itemCount;
+  final String navStyle;
   final Widget Function(BuildContext context, int index) pageBuilder;
-
-  /// 可选分页文字标签（如状态看板的 `待办 / 进行中 / 待确认 / 已完成`），展示在分页圆点旁并支持点击直达。
-  final List<String>? labels;
 
   @override
   State<_BoardPager> createState() => _BoardPagerState();
@@ -1138,107 +1138,52 @@ class _BoardPagerState extends State<_BoardPager> {
                   );
                 },
                 child: Padding(
-                  // 与列表 / TAB 栏同宽：左右 16（对齐 PWA 页容器 padding: '0 16px'）
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  // 与列表 / TAB 栏同宽：左右 16，底部仅留 4dp 间距释放更大卡片高度
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
                   child: widget.pageBuilder(context, i),
                 ),
               );
             },
           ),
         ),
-        // 底部页码圆点（状态看板附带可点击状态文字标签，点击可 animateToPage 跳转）
+        // 底部紧凑页码圆点：贴近底栏，为状态看板 / 项目看板卡片争取更大纵向空间
         Padding(
-          padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 84),
-          child: widget.labels != null && widget.labels!.length == widget.itemCount
-              ? SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(widget.itemCount, (i) {
-                      final active = i == _current;
-                      return PressableScale(
-                        pressedScale: 0.94,
-                        haptics: false,
-                        onTap: () {
-                          HapticTap.tap();
-                          _controller.animateToPage(
-                            i,
-                            duration: const Duration(milliseconds: 280),
-                            curve: Curves.easeOutCubic,
-                          );
-                        },
-                        child: AnimatedContainer(
-                          key: ValueKey<String>('board_pager_label_$i'),
-                          duration: const Duration(milliseconds: 220),
-                          curve: Curves.easeOutCubic,
-                          margin: const EdgeInsets.symmetric(horizontal: 3),
-                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
-                          decoration: BoxDecoration(
-                            color: active ? t.accentSoft : Colors.transparent,
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: active ? t.accent.withValues(alpha: 0.45) : Colors.transparent,
-                              width: 0.8,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              AnimatedContainer(
-                                duration: const Duration(milliseconds: 220),
-                                curve: Curves.easeOutCubic,
-                                width: active ? 12 : 5.5,
-                                height: 5.5,
-                                decoration: BoxDecoration(
-                                  color: active ? t.accent : t.text4.withValues(alpha: 0.55),
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                              ),
-                              const SizedBox(width: 5),
-                              Text(
-                                widget.labels![i],
-                                style: TextStyle(
-                                  color: active ? t.accent : t.text3,
-                                  fontSize: 11.5,
-                                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }),
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.paddingOf(context).bottom +
+                (widget.navStyle == UiPrefs.navStyleAssistive ? 12 : 68),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: List.generate(widget.itemCount, (i) {
+              final active = i == _current;
+              return PressableScale(
+                pressedScale: 0.9,
+                haptics: false,
+                onTap: () {
+                  HapticTap.tap();
+                  _controller.animateToPage(
+                    i,
+                    duration: const Duration(milliseconds: 280),
+                    curve: Curves.easeOutCubic,
+                  );
+                },
+                child: Padding(
+                  key: ValueKey<String>('board_pager_dot_$i'),
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    width: active ? 18 : 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: active ? t.accent : t.text4.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
                   ),
-                )
-              : Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: List.generate(widget.itemCount, (i) {
-                    final active = i == _current;
-                    return PressableScale(
-                      pressedScale: 0.9,
-                      haptics: false,
-                      onTap: () => _controller.animateToPage(
-                        i,
-                        duration: const Duration(milliseconds: 280),
-                        curve: Curves.easeOutCubic,
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 220),
-                          curve: Curves.easeOutCubic,
-                          width: active ? 18 : 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: active ? t.accent : t.text4.withValues(alpha: 0.45),
-                            borderRadius: BorderRadius.circular(3),
-                          ),
-                        ),
-                      ),
-                    );
-                  }),
                 ),
+              );
+            }),
+          ),
         ),
       ],
     );
@@ -1254,6 +1199,7 @@ class _StatusBoardPager extends StatelessWidget {
     required this.activeTasks,
     required this.projectById,
     required this.today,
+    required this.navStyle,
     required this.s,
     required this.notifier,
     required this.onReschedule,
@@ -1262,6 +1208,7 @@ class _StatusBoardPager extends StatelessWidget {
   final List<Task> activeTasks;
   final Map<String, Project> projectById;
   final String today;
+  final String navStyle;
   final AnchorStrings s;
   final WorkbenchNotifier notifier;
   final ValueChanged<Task> onReschedule;
@@ -1271,7 +1218,7 @@ class _StatusBoardPager extends StatelessWidget {
     final t = context.tokens;
     return _BoardPager(
       itemCount: kTaskStatusOrder.length,
-      labels: kTaskStatusOrder.map(s.statusLabel).toList(growable: false),
+      navStyle: navStyle,
       pageBuilder: (context, colIdx) {
         final st = kTaskStatusOrder[colIdx];
         // 对齐 PWA：先按状态过滤，再按 prio 升序 / updatedAt 降序排（列表视图的排序口径不能直接套用，
@@ -1362,6 +1309,7 @@ class _ProjectBoardPager extends StatelessWidget {
   const _ProjectBoardPager({
     required this.activeTasks,
     required this.activeProjects,
+    required this.navStyle,
     required this.s,
     required this.notifier,
     required this.onReschedule,
@@ -1369,6 +1317,7 @@ class _ProjectBoardPager extends StatelessWidget {
 
   final List<Task> activeTasks;
   final List<Project> activeProjects;
+  final String navStyle;
   final AnchorStrings s;
   final WorkbenchNotifier notifier;
   final ValueChanged<Task> onReschedule;
@@ -1389,6 +1338,7 @@ class _ProjectBoardPager extends StatelessWidget {
 
     return _BoardPager(
       itemCount: columnCount,
+      navStyle: navStyle,
       pageBuilder: (context, idx) {
         if (idx < activeProjects.length) {
           final proj = activeProjects[idx];

@@ -288,4 +288,48 @@ class GitHubClient implements RemoteClient {
     }
     return out;
   }
+
+  @override
+  Future<Uint8List> downloadArchiveZip(String ref) async {
+    try {
+      final resp = await _dio.get<List<int>>(
+        'repos/$owner/$repo/zipball/${Uri.encodeComponent(ref)}',
+        options: Options(
+          responseType: ResponseType.bytes,
+          followRedirects: true,
+          maxRedirects: 5,
+          receiveTimeout: const Duration(seconds: 60),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Accept': 'application/vnd.github+json, application/zip, */*',
+          },
+        ),
+      );
+      final raw = resp.data;
+      if (raw == null || raw.isEmpty) return Uint8List(0);
+      return raw is Uint8List ? raw : Uint8List.fromList(raw);
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (status != null) {
+        final hdrs = <String, String>{};
+        e.response?.headers.forEach((k, v) {
+          if (v.isNotEmpty) hdrs[k.toLowerCase()] = v.first;
+        });
+        throw mapRemoteHttpError(
+          SyncProvider.github,
+          status,
+          e.response?.data,
+          e.message ?? 'HTTP $status',
+          headers: hdrs,
+        );
+      }
+      throw SyncError(
+        code: 'network',
+        message: AppLang.strings.t(
+          '归档下载失败：${e.message ?? e.type.name}',
+          'Archive download failed: ${e.message ?? e.type.name}',
+        ),
+      );
+    }
+  }
 }

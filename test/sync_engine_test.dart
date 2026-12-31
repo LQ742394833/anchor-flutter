@@ -84,6 +84,9 @@ class _FakeRemoteClient implements RemoteClient {
     files.remove(path);
     deletedPaths.add(path);
   }
+
+  @override
+  Future<Uint8List> downloadArchiveZip(String ref) async => Uint8List(0);
 }
 
 class _MemoryStorage implements SyncStorageAdapter {

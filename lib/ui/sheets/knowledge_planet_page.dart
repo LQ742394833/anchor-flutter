@@ -209,11 +209,13 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
     });
     var wasRateLimited = false;
     var wasCancelled = false;
+    var usedArchive = false;
     var summaryFetched = 0;
     var summaryRemaining = 0;
     try {
       final allContents = await notifier.indexAllDocsForGraph(
         isCancelled: () => _scanCancelled || !mounted,
+        onArchiveComplete: (_) => usedArchive = true,
         onProgress: (done, total) {
           if (!mounted) return;
           setState(() {
@@ -252,7 +254,7 @@ class _KnowledgePlanetPageState extends ConsumerState<KnowledgePlanetPage>
             'Scan paused ($summaryFetched fetched, $summaryRemaining remaining)',
           ),
         );
-      } else {
+      } else if (!usedArchive) {
         notifier.showToast(
           s.t(
             '全库扫描完成 · ${_graph.nodes.length} 颗星球 · ${_graph.edges.length} 条航线',

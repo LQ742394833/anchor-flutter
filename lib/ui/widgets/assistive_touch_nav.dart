@@ -694,6 +694,61 @@ class _AssistiveDualRingOrbitalStage extends StatelessWidget {
     return Stack(
       clipBehavior: Clip.none,
       children: [
+        // Layer 0a：方案 C 柔和氛围外晕（低饱和径向背光，不抢内部图标焦点）
+        if (!isFlat)
+          Positioned(
+            left: discInset - 32,
+            top: discInset - 32,
+            width: kAssistivePanelSize + 64,
+            height: kAssistivePanelSize + 64,
+            child: IgnorePointer(
+              child: Transform.scale(
+                scale: 0.90 + 0.10 * discP,
+                child: Opacity(
+                  opacity: discP.clamp(0.0, 1.0),
+                  child: DecoratedBox(
+                    key: const ValueKey<String>('assistive_disc_aura'),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        stops: const [0.48, 0.66, 0.86],
+                        colors: [
+                          t.accent.withValues(alpha: isDark ? 0.12 : 0.08),
+                          t.accent.withValues(alpha: isDark ? 0.045 : 0.03),
+                          t.accent.withValues(alpha: 0.0),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+        // Layer 0b：方案 C 外圈逆转星轨虚线环 + 微光行星点（独立 RepaintBoundary + GPU RotationTransition）
+        if (!isFlat)
+          Positioned(
+            left: -6,
+            top: -6,
+            width: kAssistiveStageSize + 12,
+            height: kAssistiveStageSize + 12,
+            child: IgnorePointer(
+              child: Opacity(
+                opacity: discP.clamp(0.0, 1.0),
+                child: _SpinningOrbitRing(
+                  key: const ValueKey<String>('assistive_orbit_ring'),
+                  accent: t.accent,
+                  clockwise: false,
+                  period: const Duration(seconds: 24),
+                  dashCount: 44,
+                  dotRadius: 2.75,
+                  ringAlpha: 0.25,
+                  disableAnimations: disableAnimations,
+                ),
+              ),
+            ),
+          ),
+
         // Layer 1：244×244 毛玻璃圆盘（scale 0.86 -> 1.0）
         Positioned(
           left: discInset,
@@ -716,8 +771,8 @@ class _AssistiveDualRingOrbitalStage extends StatelessWidget {
                             offset: const Offset(0, 18),
                           ),
                           BoxShadow(
-                            color: t.accent.withValues(alpha: isDark ? 0.22 : 0.14),
-                            blurRadius: 28,
+                            color: t.accent.withValues(alpha: isDark ? 0.13 : 0.09),
+                            blurRadius: 20,
                           ),
                         ],
                 ),
@@ -725,7 +780,7 @@ class _AssistiveDualRingOrbitalStage extends StatelessWidget {
                   child: isFlat
                       ? discBody
                       : BackdropFilter(
-                          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+                          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
                           child: discBody,
                         ),
                 ),
@@ -733,6 +788,30 @@ class _AssistiveDualRingOrbitalStage extends StatelessWidget {
             ),
           ),
         ),
+
+        // Layer 1b：内圈顺转星轨虚线环（直径 80dp，贴合 r=40 内环，与外圈反方向慢转）
+        if (!isFlat)
+          Positioned(
+            left: center - 40,
+            top: center - 40,
+            width: 80,
+            height: 80,
+            child: IgnorePointer(
+              child: Opacity(
+                opacity: discP.clamp(0.0, 1.0),
+                child: _SpinningOrbitRing(
+                  key: const ValueKey<String>('assistive_orbit_ring_inner'),
+                  accent: t.accent,
+                  clockwise: true,
+                  period: const Duration(seconds: 16),
+                  dashCount: 24,
+                  dotRadius: 2.25,
+                  ringAlpha: 0.22,
+                  disableAnimations: disableAnimations,
+                ),
+              ),
+            ),
+          ),
 
         // Layer 2：双环反向发光弧线 CustomPainter（外环 r=122 顺转 +42°，内环 r=40 逆转 -78°）
         if (!isClosing)
@@ -1007,4 +1086,138 @@ class _DualCounterArcsPainter extends CustomPainter {
       oldDelegate.accent != accent ||
       oldDelegate.flat != flat ||
       oldDelegate.disableAnimations != disableAnimations;
+}
+
+/// 独立 GPU 旋转星轨环：静态 CustomPaint 缓存进 RepaintBoundary，仅靠 RotationTransition 旋转，零每帧重绘。
+class _SpinningOrbitRing extends StatefulWidget {
+  const _SpinningOrbitRing({
+    super.key,
+    required this.accent,
+    required this.clockwise,
+    required this.period,
+    required this.dashCount,
+    required this.dotRadius,
+    required this.ringAlpha,
+    required this.disableAnimations,
+  });
+
+  final Color accent;
+  final bool clockwise;
+  final Duration period;
+  final int dashCount;
+  final double dotRadius;
+  final double ringAlpha;
+  final bool disableAnimations;
+
+  @override
+  State<_SpinningOrbitRing> createState() => _SpinningOrbitRingState();
+}
+
+class _SpinningOrbitRingState extends State<_SpinningOrbitRing>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _turns;
+
+  bool get _shouldAnimate =>
+      !widget.disableAnimations && WidgetsBinding.instance is WidgetsFlutterBinding;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(vsync: this, duration: widget.period);
+    _turns = widget.clockwise
+        ? _ctrl
+        : Tween<double>(begin: 1.0, end: 0.0).animate(_ctrl);
+    if (_shouldAnimate) {
+      _ctrl.repeat();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _SpinningOrbitRing oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_shouldAnimate && !_ctrl.isAnimating) {
+      _ctrl.repeat();
+    } else if (!_shouldAnimate && _ctrl.isAnimating) {
+      _ctrl.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: RotationTransition(
+        turns: _turns,
+        child: CustomPaint(
+          painter: _OrbitDashedHaloPainter(
+            accent: widget.accent,
+            dashCount: widget.dashCount,
+            dotRadius: widget.dotRadius,
+            ringAlpha: widget.ringAlpha,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 方案 C：极细星轨虚线环 + 顶部微光行星点（缓存于 RepaintBoundary，只绘制一次）。
+class _OrbitDashedHaloPainter extends CustomPainter {
+  const _OrbitDashedHaloPainter({
+    required this.accent,
+    required this.dashCount,
+    required this.dotRadius,
+    required this.ringAlpha,
+  });
+
+  final Color accent;
+  final int dashCount;
+  final double dotRadius;
+  final double ringAlpha;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = (size.shortestSide / 2) - 1.5;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+
+    final dashPaint = Paint()
+      ..color = accent.withValues(alpha: ringAlpha)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0
+      ..strokeCap = StrokeCap.round
+      ..isAntiAlias = true;
+
+    final step = (2 * math.pi) / dashCount;
+    final dashSweep = step * 0.45;
+    for (var i = 0; i < dashCount; i++) {
+      canvas.drawArc(rect, -math.pi / 2 + i * step, dashSweep, false, dashPaint);
+    }
+
+    // 顶部微光行星点
+    final dotCenter = Offset(center.dx, center.dy - radius);
+    final glowPaint = Paint()
+      ..color = accent.withValues(alpha: 0.48)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.5)
+      ..isAntiAlias = true;
+    canvas.drawCircle(dotCenter, dotRadius + 1.25, glowPaint);
+
+    final dotPaint = Paint()
+      ..color = accent
+      ..isAntiAlias = true;
+    canvas.drawCircle(dotCenter, dotRadius, dotPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _OrbitDashedHaloPainter oldDelegate) =>
+      oldDelegate.accent != accent ||
+      oldDelegate.dashCount != dashCount ||
+      oldDelegate.dotRadius != dotRadius ||
+      oldDelegate.ringAlpha != ringAlpha;
 }

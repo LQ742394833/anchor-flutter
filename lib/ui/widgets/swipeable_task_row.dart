@@ -6,18 +6,18 @@ import 'package:anchor_mobile/ui/widgets/motion.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// 横向滑动触发阈值（dp）与最大橡皮筋位移。
-const double kSwipeTaskThreshold = 64.0;
-const double kSwipeTaskMaxOffset = 104.0;
+/// 横向滑动停靠宽度、展开阈值与最大橡皮筋位移（dp）。
+const double kSwipeTaskActionWidth = 88.0;
+const double kSwipeTaskThreshold = 46.0;
+const double kSwipeTaskMaxOffset = 116.0;
 
-/// 可复用横向滑动任务行容器（对齐 PWA `SwipeableTaskRow`）。
+/// 可复用横向滑动任务行操作抽屉（二次确认防误触，对齐 PWA `SwipeableTaskRow`）。
 ///
 /// 交互约定：
-/// - 使用 `GestureDetector` 的 `onHorizontalDragStart/Update/End/Cancel`，天然在手势竞技场中与
-///   垂直 `ListView` 滚动和平共处、互不冲突；
-/// - 右滑 `> 64dp`：露出左侧绿色「完成 / 重开」操作底衬，过阈值触发一次 [HapticTap.tap]，松手执行 [onToggleDone]；
-/// - 左滑 `< -64dp`：露出右侧琥珀色「改期」操作底衬，过阈值触发一次 [HapticTap.tap]，松手执行 [onReschedule]；
-/// - 松手使用 220ms `Curves.easeOutCubic` 平滑回弹，全程通过 `ValueNotifier` 局部重绘，零父级重建；
+/// - 0.78× 柔和阻尼跟手 + 超过停靠宽度后的橡皮筋缓冲，松手 320ms `Curves.easeOutCubic` 丝滑停靠/回位；
+/// - 右滑超过阈值松手：平滑停靠露出左侧绿色「完成 / 重开」确认按钮（不直接触发），点击按钮二次确认执行 [onToggleDone]；
+/// - 左滑超过阈值松手：平滑停靠露出右侧琥珀色「改期」确认按钮（不直接触发），点击按钮二次确认执行 [onReschedule]；
+/// - 展开停靠态下轻点卡片主体或反向轻划即可丝滑合上，绝不误开详情；
 /// - 完整适配 `MediaQuery.disableAnimationsOf(context)` 与 `pure-print` 墨水屏退化。
 class SwipeableTaskRow extends StatefulWidget {
   const SwipeableTaskRow({
@@ -47,49 +47,54 @@ class SwipeableTaskRow extends StatefulWidget {
 
 class _SwipeableTaskRowState extends State<SwipeableTaskRow>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _returnCtrl;
+  late final AnimationController _settleCtrl;
   late final ValueNotifier<double> _offsetNotifier;
 
   double _rawDragDx = 0.0;
-  double _returnFrom = 0.0;
+  double _animFrom = 0.0;
+  double _animTo = 0.0;
   bool _crossedThreshold = false;
 
   @override
   void initState() {
     super.initState();
     _offsetNotifier = ValueNotifier<double>(0.0);
-    _returnCtrl = AnimationController(
+    _settleCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 220),
-    )..addListener(_onReturnTick);
+      duration: const Duration(milliseconds: 320),
+    )..addListener(_onSettleTick);
   }
 
   @override
   void dispose() {
-    _returnCtrl.removeListener(_onReturnTick);
-    _returnCtrl.dispose();
+    _settleCtrl.removeListener(_onSettleTick);
+    _settleCtrl.dispose();
     _offsetNotifier.dispose();
     super.dispose();
   }
 
-  void _onReturnTick() {
-    final t = Curves.easeOutCubic.transform(_returnCtrl.value);
-    _offsetNotifier.value = _returnFrom * (1.0 - t);
+  void _onSettleTick() {
+    final t = Curves.easeOutCubic.transform(_settleCtrl.value);
+    _offsetNotifier.value = _animFrom + (_animTo - _animFrom) * t;
   }
 
-  double _applyRubberBand(double raw) {
+  double _applySilkyDrag(double raw) {
     final clampedRaw = widget.onReschedule == null && raw < 0 ? 0.0 : raw;
     final sign = clampedRaw < 0 ? -1.0 : 1.0;
-    final absVal = clampedRaw.abs();
-    if (absVal <= 76.0) return clampedRaw;
-    return sign * math.min(kSwipeTaskMaxOffset, 76.0 + (absVal - 76.0) * 0.28);
+    final damped = clampedRaw.abs() * 0.78;
+    if (damped <= kSwipeTaskActionWidth) return sign * damped;
+    return sign *
+        math.min(
+          kSwipeTaskMaxOffset,
+          kSwipeTaskActionWidth + (damped - kSwipeTaskActionWidth) * 0.22,
+        );
   }
 
   void _handleDragStart(DragStartDetails details) {
-    if (_returnCtrl.isAnimating) {
-      _returnCtrl.stop();
+    if (_settleCtrl.isAnimating) {
+      _settleCtrl.stop();
     }
-    _rawDragDx = _offsetNotifier.value;
+    _rawDragDx = _offsetNotifier.value / 0.78;
     _crossedThreshold = _offsetNotifier.value.abs() >= kSwipeTaskThreshold;
   }
 
@@ -98,7 +103,7 @@ class _SwipeableTaskRowState extends State<SwipeableTaskRow>
     if (widget.onReschedule == null && _rawDragDx < 0) {
       _rawDragDx = 0;
     }
-    final nextDx = _applyRubberBand(_rawDragDx);
+    final nextDx = _applySilkyDrag(_rawDragDx);
     _offsetNotifier.value = nextDx;
 
     final nowCrossed = nextDx.abs() >= kSwipeTaskThreshold;
@@ -115,30 +120,39 @@ class _SwipeableTaskRowState extends State<SwipeableTaskRow>
     _rawDragDx = 0.0;
     _crossedThreshold = false;
 
-    _animateReturn(finalDx);
+    if (cancelled) {
+      _animateTo(0.0);
+      return;
+    }
 
-    if (cancelled) return;
-    if (finalDx > kSwipeTaskThreshold) {
-      widget.onToggleDone();
-    } else if (finalDx < -kSwipeTaskThreshold && widget.onReschedule != null) {
-      widget.onReschedule!.call();
+    // 松手后平滑停靠露出操作按钮，不直接触发动作（需点击按钮二次确认）
+    if (finalDx >= kSwipeTaskThreshold) {
+      _animateTo(kSwipeTaskActionWidth);
+    } else if (finalDx <= -kSwipeTaskThreshold && widget.onReschedule != null) {
+      _animateTo(-kSwipeTaskActionWidth);
+    } else {
+      _animateTo(0.0);
     }
   }
 
-  void _animateReturn(double from) {
-    if (from.abs() < 0.05) {
-      _offsetNotifier.value = 0.0;
+  void _animateTo(double target) {
+    final from = _offsetNotifier.value;
+    if ((target - from).abs() < 0.05) {
+      _offsetNotifier.value = target;
       return;
     }
     final disableAnimations = mounted && MediaQuery.disableAnimationsOf(context);
     if (disableAnimations) {
-      _returnCtrl.stop();
-      _offsetNotifier.value = 0.0;
+      _settleCtrl.stop();
+      _offsetNotifier.value = target;
       return;
     }
-    _returnFrom = from;
-    _returnCtrl.forward(from: 0.0);
+    _animFrom = from;
+    _animTo = target;
+    _settleCtrl.forward(from: 0.0);
   }
+
+  void _closeDrawer() => _animateTo(0.0);
 
   @override
   Widget build(BuildContext context) {
@@ -170,84 +184,108 @@ class _SwipeableTaskRowState extends State<SwipeableTaskRow>
           builder: (context, dx, child) {
             final showRightBg = dx > 1.0;
             final showLeftBg = dx < -1.0 && widget.onReschedule != null;
-            final progress = (dx.abs() / kSwipeTaskThreshold).clamp(0.0, 1.0);
-            final ready = dx.abs() >= kSwipeTaskThreshold;
-            final badgeScale = ready ? 1.08 : (0.86 + progress * 0.14);
+            final isOpen = dx.abs() >= kSwipeTaskThreshold;
+            final progress = (dx.abs() / kSwipeTaskActionWidth).clamp(0.0, 1.0);
+            final badgeScale = 0.84 + progress * 0.16;
             final bgOpacity = (0.25 + progress * 0.75).clamp(0.0, 1.0);
 
             return Stack(
               children: [
                 if (showRightBg)
-                  Positioned.fill(
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: kSwipeTaskActionWidth,
                     child: Opacity(
                       opacity: bgOpacity,
-                      child: Container(
+                      child: GestureDetector(
                         key: const ValueKey<String>('swipe_right_underlay'),
-                        padding: const EdgeInsets.only(left: 16),
-                        decoration: BoxDecoration(
-                          color: leftBgColor,
-                          borderRadius: radius,
-                          border: flatBorder,
-                        ),
-                        alignment: Alignment.centerLeft,
-                        child: Transform.scale(
-                          scale: badgeScale,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                widget.done ? LucideIcons.rotateCcw : LucideIcons.check,
-                                size: 16,
-                                color: leftFgColor,
-                              ),
-                              const SizedBox(width: 5),
-                              Text(
-                                rightActionLabel,
-                                style: TextStyle(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          HapticTap.tap();
+                          _closeDrawer();
+                          widget.onToggleDone();
+                        },
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: leftBgColor,
+                            borderRadius: radius,
+                            border: flatBorder,
+                          ),
+                          alignment: Alignment.center,
+                          child: Transform.scale(
+                            scale: badgeScale,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  widget.done
+                                      ? LucideIcons.rotateCcw
+                                      : LucideIcons.check,
+                                  size: 16,
                                   color: leftFgColor,
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
                                 ),
-                              ),
-                            ],
+                                const SizedBox(width: 4),
+                                Text(
+                                  rightActionLabel,
+                                  style: TextStyle(
+                                    color: leftFgColor,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
                 if (showLeftBg)
-                  Positioned.fill(
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: kSwipeTaskActionWidth,
                     child: Opacity(
                       opacity: bgOpacity,
-                      child: Container(
+                      child: GestureDetector(
                         key: const ValueKey<String>('swipe_left_underlay'),
-                        padding: const EdgeInsets.only(right: 16),
-                        decoration: BoxDecoration(
-                          color: rightBgColor,
-                          borderRadius: radius,
-                          border: flatBorder,
-                        ),
-                        alignment: Alignment.centerRight,
-                        child: Transform.scale(
-                          scale: badgeScale,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                leftActionLabel,
-                                style: TextStyle(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          HapticTap.tap();
+                          _closeDrawer();
+                          widget.onReschedule?.call();
+                        },
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: rightBgColor,
+                            borderRadius: radius,
+                            border: flatBorder,
+                          ),
+                          alignment: Alignment.center,
+                          child: Transform.scale(
+                            scale: badgeScale,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  LucideIcons.calendarClock,
+                                  size: 15,
                                   color: rightFgColor,
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
                                 ),
-                              ),
-                              const SizedBox(width: 5),
-                              Icon(
-                                LucideIcons.calendarClock,
-                                size: 15,
-                                color: rightFgColor,
-                              ),
-                            ],
+                                const SizedBox(width: 4),
+                                Text(
+                                  leftActionLabel,
+                                  style: TextStyle(
+                                    color: rightFgColor,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -255,7 +293,13 @@ class _SwipeableTaskRowState extends State<SwipeableTaskRow>
                   ),
                 Transform.translate(
                   offset: Offset(dx, 0),
-                  child: child,
+                  child: isOpen
+                      ? GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _closeDrawer,
+                          child: AbsorbPointer(child: child),
+                        )
+                      : child,
                 ),
               ],
             );

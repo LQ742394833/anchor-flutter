@@ -77,6 +77,20 @@ String changelogTypeLabel(String type, String lang) =>
 /// 更新日志（按版本倒序，首项为当前版本）。
 const List<ChangelogEntry> kChangelog = <ChangelogEntry>[
   ChangelogEntry(
+    version: '1.13.1',
+    date: '2026-12-31',
+    title: '知识星球极速归档扫描 + 二段式防误触滑行 + 悬浮球双轨星晕与布局优化',
+    titleEn: 'Single-archive Knowledge Planet scan + two-step swipe confirm + dual-orbit assistive aura',
+    items: <ChangelogItem>[
+      ChangelogItem(type: 'feat', text: '知识星球新增仓库归档包单次下载与本地零依赖解压扫描（支持 Gitee/GitHub/GitLab），彻底规避高频单文件请求限流，异常时自动回退限流安全扫描', textEn: 'Knowledge Planet now downloads a single repo archive and extracts locally with zero extra dependencies (Gitee/GitHub/GitLab), avoiding per-file rate limits with automatic throttled fallback'),
+      ChangelogItem(type: 'opt', text: '待办与日程左右滑手势升级为二段式确认抽屉（0.78× 柔阻尼跟手 + 88dp 停靠），需点按显露的「完成/重开」或「改期」按钮确认，杜绝误触', textEn: 'Upgraded task and schedule swipe gestures to a damped 88dp docked action drawer requiring a tap on Done/Reopen or Reschedule to confirm'),
+      ChangelogItem(type: 'opt', text: '待办状态看板底部改为紧凑页码圆点，并将状态/项目双看板页索引整体下移贴近底栏（悬浮球模式自动收紧），释放更大卡片可视高度', textEn: 'Unified status and project board bottom pagers to compact dots positioned lower near the nav bar for taller board cards'),
+      ChangelogItem(type: 'opt', text: '待办列表「全部」筛选改为展示全部活跃待办（未完成置顶），角标数字与下方列表条数严格一致', textEn: 'Task list All filter now shows all active tasks (open first) so its badge count matches the displayed list'),
+      ChangelogItem(type: 'feat', text: '悬浮球操作盘新增「双轨星晕」视觉：低饱和柔和氛围背光外晕 + RepaintBoundary GPU 缓存的外圈逆转与内圈顺转双星轨微光行星点', textEn: 'Added soft ambient rim aura and GPU-cached counter-rotating outer/inner dashed star-orbit rings with planet dots to the assistive touch disc'),
+      ChangelogItem(type: 'opt', text: '与 PWA 版本号统一为 1.13.1', textEn: 'Aligned version number with PWA at 1.13.1'),
+    ],
+  ),
+  ChangelogEntry(
     version: '1.13.0',
     date: '2026-12-31',
     title: '待办/日程手势效率升级 + 复盘长图海报与知识星球体验打磨',

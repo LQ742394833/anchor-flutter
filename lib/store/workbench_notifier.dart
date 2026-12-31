@@ -6,11 +6,13 @@ import 'package:anchor_mobile/domain/date.dart';
 import 'package:anchor_mobile/domain/doc_move.dart';
 import 'package:anchor_mobile/domain/doc_sync.dart';
 import 'package:anchor_mobile/domain/docs.dart';
+import 'package:anchor_mobile/domain/knowledge_graph.dart';
 import 'package:anchor_mobile/domain/merge.dart';
 import 'package:anchor_mobile/domain/types.dart';
 import 'package:anchor_mobile/l10n/app_lang.dart';
 import 'package:anchor_mobile/l10n/strings.dart';
 import 'package:anchor_mobile/services/reminder_service.dart';
+import 'package:anchor_mobile/services/zip_extract.dart';
 import 'package:anchor_mobile/storage/local_storage.dart';
 import 'package:anchor_mobile/storage/prefs_store.dart';
 import 'package:anchor_mobile/store/workbench_state.dart';
@@ -864,13 +866,17 @@ class WorkbenchNotifier extends Notifier<WorkbenchState> {
     return contents;
   }
 
-  /// Scans all Markdown documents in `docsTree`, fetching uncached files from the
-  /// configured Git remote with 2-way concurrency + 120ms gentle throttle, 1800ms
-  /// backoff retry on 403/429 rate-limit responses, and auto circuit-breaker after
-  /// 5 consecutive failures.
+  /// Scans all Markdown documents in `docsTree` for Knowledge Planet graph indexing:
+  /// - When uncached Markdown docs `>= 8`, prefers 1 single HTTP request via
+  ///   `downloadArchiveZip(branch)` + in-memory `extractDocsMarkdownFromZip` to completely
+  ///   avoid Gitee per-file rate limits;
+  /// - Automatically falls back to the gentle throttled per-file scanner (2-way concurrency
+  ///   + 120ms delay + 1800ms rate-limit backoff + 5-fail circuit breaker) if archive
+  ///   download/extraction fails or yields no entries.
   Future<Map<String, String>> indexAllDocsForGraph({
     void Function(int done, int total)? onProgress,
     bool Function()? isCancelled,
+    void Function(int fetchedCount)? onArchiveComplete,
     void Function({
       required int fetchedCount,
       required int failedCount,
@@ -915,10 +921,102 @@ class WorkbenchNotifier extends Notifier<WorkbenchState> {
       return contents;
     }
 
-    final client = createRemoteClient(state.syncConfig);
+    final client = _createClient(state.syncConfig);
     final branch = state.syncConfig.branch.trim().isEmpty
         ? 'main'
         : state.syncConfig.branch.trim();
+
+    Future<void> persistLinkIndexUpdates(Map<String, String> newlyLoaded) async {
+      if (newlyLoaded.isEmpty) return;
+      final cur = state.syncState;
+      final nextLinkIndex = Map<String, List<String>>.from(cur.linkIndex);
+      for (final entry in newlyLoaded.entries) {
+        nextLinkIndex[entry.key] = extractMarkdownDocTargets(entry.value, entry.key);
+      }
+      final nextSyncState = SyncState(
+        lastSyncAt: cur.lastSyncAt,
+        lastSyncedShas: cur.lastSyncedShas,
+        docsBaseShas: cur.docsBaseShas,
+        assetShas: cur.assetShas,
+        docUpdatedAt: cur.docUpdatedAt,
+        dirty: cur.dirty,
+        dirtyShards: cur.dirtyShards,
+        dirtyDocs: cur.dirtyDocs,
+        pendingDeletes: cur.pendingDeletes,
+        linkIndex: nextLinkIndex,
+        pendingLinkCheck: cur.pendingLinkCheck,
+        lastHeadSha: cur.lastHeadSha,
+      );
+      await _storage.saveSyncState(nextSyncState);
+      state = state.copyWith(syncState: nextSyncState);
+    }
+
+    // 优先策略：未缓存 Markdown >= 8 篇时，1 次 HTTP 下载仓库 ZIP 归档包内存解压，彻底规避限流
+    const kArchiveThreshold = 8;
+    if (uncached.length >= kArchiveThreshold && !(isCancelled?.call() ?? false)) {
+      try {
+        final zipBytes = await client.downloadArchiveZip(branch);
+        if (isCancelled?.call() ?? false) {
+          onSummary?.call(
+            fetchedCount: 0,
+            failedCount: 0,
+            remainingCount: uncached.length,
+            rateLimited: false,
+            cancelled: true,
+          );
+          return contents;
+        }
+        if (zipBytes.isNotEmpty) {
+          final wantedSet = uncached.toSet();
+          final extracted = extractDocsMarkdownFromZip(zipBytes, wantedSet);
+          if (extracted.isNotEmpty) {
+            final now = DateTime.now().millisecondsSinceEpoch;
+            final baseShas = state.syncState.docsBaseShas;
+            for (final entry in extracted.entries) {
+              if (isCancelled?.call() ?? false) break;
+              final norm = entry.key;
+              final sha = baseShas[norm];
+              final doc = CachedDoc(
+                relPath: norm,
+                content: entry.value,
+                updatedAt: now,
+                sha: sha,
+                baseSha: sha,
+                dirty: false,
+              );
+              await _storage.saveCachedDoc(doc);
+              contents[norm] = doc.content;
+              done++;
+              onProgress?.call(done, total);
+            }
+            await persistLinkIndexUpdates(extracted);
+            final fetched = extracted.length;
+            final remaining = (uncached.length - fetched).clamp(0, uncached.length);
+            final cancelled = isCancelled?.call() ?? false;
+            if (!cancelled) {
+              onArchiveComplete?.call(fetched);
+              showToast(
+                _s.t(
+                  '归档极速建图完成，本次补全 $fetched 篇文档航线',
+                  'Archive fast-index complete: $fetched docs synced',
+                ),
+              );
+            }
+            onSummary?.call(
+              fetchedCount: fetched,
+              failedCount: 0,
+              remainingCount: remaining,
+              rateLimited: false,
+              cancelled: cancelled,
+            );
+            return contents;
+          }
+        }
+      } catch (_) {
+        // 归档接口不可用、超时或包损坏时无缝回退至温和节流逐篇扫描
+      }
+    }
+
     const maxConcurrency = 2;
     const maxConsecutiveFail = 5;
     final rateLimitRe = RegExp(
@@ -933,6 +1031,7 @@ class WorkbenchNotifier extends Notifier<WorkbenchState> {
     var failedCount = 0;
     var consecutiveFailed = 0;
     var rateLimited = false;
+    final newlyFetched = <String, String>{};
 
     Future<void> worker() async {
       while (!rateLimited && !(isCancelled?.call() ?? false)) {
@@ -952,6 +1051,7 @@ class WorkbenchNotifier extends Notifier<WorkbenchState> {
           );
           await _storage.saveCachedDoc(doc);
           contents[norm] = doc.content;
+          newlyFetched[norm] = doc.content;
           return true;
         }
 
@@ -994,6 +1094,7 @@ class WorkbenchNotifier extends Notifier<WorkbenchState> {
 
     final workerCount = uncached.length < maxConcurrency ? uncached.length : maxConcurrency;
     await Future.wait(List<Future<void>>.generate(workerCount, (_) => worker()));
+    await persistLinkIndexUpdates(newlyFetched);
 
     final remainingCount = (uncached.length - fetchedCount).clamp(0, uncached.length);
     onSummary?.call(

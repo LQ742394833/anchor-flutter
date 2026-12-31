@@ -95,6 +95,10 @@ abstract class RemoteClient {
   });
   /// 增量拉取 (fromSha, toSha] 区间的提交及变更文件，按提交时间升序返回
   Future<List<RemoteCommitInfo>> getCommits(String? fromSha, String toSha);
+
+  /// 1 次 HTTP 请求下载指定分支/引用的完整仓库 ZIP 归档字节（跟随重定向），
+  /// 供知识星球批量建图，避免逐篇拉取触发远端接口限流。
+  Future<Uint8List> downloadArchiveZip(String ref);
 }
 
 /// Encodes each path segment individually while keeping `/` separators (Gitee / GitHub).

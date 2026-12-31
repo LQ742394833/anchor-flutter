@@ -125,6 +125,9 @@ class _FakeRemoteClient implements RemoteClient {
   @override
   Future<List<RemoteCommitInfo>> getCommits(String? fromSha, String toSha) async =>
       const <RemoteCommitInfo>[];
+
+  @override
+  Future<Uint8List> downloadArchiveZip(String ref) async => Uint8List(0);
 }
 
 void main() {

@@ -138,8 +138,8 @@ void main() {
     });
   });
 
-  group('2. SwipeableTaskRow 横向滑动手势容器', () {
-    testWidgets('右滑 >64dp 触发完成与触感，左滑 <-64dp 触发改期，未过阈值不触发', (tester) async {
+  group('2. SwipeableTaskRow 横向滑动操作抽屉（二次确认）', () {
+    testWidgets('右滑/左滑停靠露出确认按钮而不直接触发，点击按钮二次确认后执行动作', (tester) async {
       var toggleCount = 0;
       var rescheduleCount = 0;
       HapticTap.lastFeedback = null;
@@ -169,24 +169,36 @@ void main() {
         ),
       );
 
-      // 小幅滑动（30dp < 64dp）不触发
+      // 小幅滑动（30dp）回弹不展开
       await tester.drag(find.text('测试任务卡片'), const Offset(30, 0));
       await tester.pumpAndSettle();
       expect(toggleCount, 0);
-      expect(rescheduleCount, 0);
+      expect(find.byKey(const ValueKey<String>('swipe_right_underlay')), findsNothing);
 
-      // 右滑 90dp 触发完成 + 触感
+      // 右滑 90dp 仅停靠露出「完成」确认按钮，不直接触发
       await tester.drag(find.text('测试任务卡片'), const Offset(90, 0));
       await tester.pumpAndSettle();
-      expect(toggleCount, 1);
+      expect(toggleCount, 0);
+      expect(find.byKey(const ValueKey<String>('swipe_right_underlay')), findsOneWidget);
       expect(HapticTap.lastFeedback, 'tap');
 
-      // 左滑 -90dp 触发改期
+      // 点击露出的「完成」按钮二次确认
+      await tester.tap(find.byKey(const ValueKey<String>('swipe_right_underlay')));
+      await tester.pumpAndSettle();
+      expect(toggleCount, 1);
+
+      // 左滑 -90dp 仅停靠露出「改期」确认按钮，不直接触发
       HapticTap.lastFeedback = null;
       await tester.drag(find.text('测试任务卡片'), const Offset(-90, 0));
       await tester.pumpAndSettle();
-      expect(rescheduleCount, 1);
+      expect(rescheduleCount, 0);
+      expect(find.byKey(const ValueKey<String>('swipe_left_underlay')), findsOneWidget);
       expect(HapticTap.lastFeedback, 'tap');
+
+      // 点击露出的「改期」按钮二次确认
+      await tester.tap(find.byKey(const ValueKey<String>('swipe_left_underlay')));
+      await tester.pumpAndSettle();
+      expect(rescheduleCount, 1);
     });
 
     testWidgets('pure-print 与 disableAnimations 下正常渲染不报错', (tester) async {
@@ -275,12 +287,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('已完成任务 A'), findsOneWidget);
 
-      // 切到状态看板并验证底部状态文字标签可点击切换
+      // 切到状态看板并验证底部紧凑页码圆点可点击切换
       await tester.tap(find.text('状态看板'));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey<String>('board_pager_label_0')), findsOneWidget);
-      expect(find.byKey(const ValueKey<String>('board_pager_label_3')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey<String>('board_pager_label_3')));
+      expect(find.byKey(const ValueKey<String>('board_pager_dot_0')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('board_pager_dot_3')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey<String>('board_pager_dot_3')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     });
@@ -331,8 +343,11 @@ void main() {
       expect(find.text('今日已完成排期'), findsNothing);
       expect(find.text('今日未完成排期'), findsOneWidget);
 
-      // 右滑当日任务卡标记完成
+      // 右滑当日任务卡露出「完成」按钮，再点击按钮二次确认标记完成
       await tester.drag(find.text('今日未完成排期'), const Offset(90, 0));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey<String>('swipe_right_underlay')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey<String>('swipe_right_underlay')));
       await tester.pumpAndSettle();
       expect(find.textContaining('均已完成并已隐藏'), findsOneWidget);
     });
